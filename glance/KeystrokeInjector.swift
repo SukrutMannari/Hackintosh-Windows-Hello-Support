@@ -109,7 +109,7 @@ enum KeystrokeInjector {
         }
 
         /// A key-down is always followed by its key-up — never abort between the two.
-        func postDownUp(_ pair: (down: CGEvent, up: CGEvent), interval: TimeInterval = 0.012) {
+        func postDownUp(_ pair: (down: CGEvent, up: CGEvent), interval: TimeInterval = 0.005) {
             post(pair.down)
             Thread.sleep(forTimeInterval: interval)
             post(pair.up)
@@ -140,11 +140,11 @@ enum KeystrokeInjector {
 
         try target.requireLocked()
         target.post(command.down)
-        Thread.sleep(forTimeInterval: 0.012)
+        Thread.sleep(forTimeInterval: 0.006)
         // Released on every exit, including an abort below, so ⌘ is never left held.
         defer {
             target.post(command.up)
-            Thread.sleep(forTimeInterval: 0.012)
+            Thread.sleep(forTimeInterval: 0.006)
         }
         try target.requireLocked()
         target.postDownUp(key)
@@ -153,7 +153,7 @@ enum KeystrokeInjector {
     /// Post characters individually with a small delay so loginwindow's
     /// NSSecureTextField on Hackintosh / Sequoia never drops or truncates keystrokes.
     nonisolated private static let maximumUnicodeBatchLength = 1
-    nonisolated private static let unicodeEventInterval: TimeInterval = 0.015
+    nonisolated private static let unicodeEventInterval: TimeInterval = 0.006
 
     /// Posts the password in small UTF-16 batches. Splitting occurs only between
     /// surrogate pairs, so non-BMP password characters are never corrupted.
@@ -189,9 +189,9 @@ enum KeystrokeInjector {
 
     /// Physical Return key (virtual key 0x24).
     private nonisolated static func postReturn(_ target: Target) throws {
-        Thread.sleep(forTimeInterval: 0.12)
+        Thread.sleep(forTimeInterval: 0.04)
         let key = try target.keyPair(0x24)
         try target.requireLocked()
-        target.postDownUp(key, interval: 0.02)
+        target.postDownUp(key, interval: 0.012)
     }
 }

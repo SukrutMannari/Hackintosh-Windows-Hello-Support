@@ -1051,7 +1051,13 @@ static void handle_complete_frame(StreamState *st, uint8_t fid) {
     st->have_fid_mean[idx] = 1;
     st->last_fid_mean[idx] = mean;
 
+    // Wait for an opposite-phase frame only when frame #1 is dim (likely IR-off ambient).
+    // When frame #1 already has strong luma (>= 10.0), emit it right away instead of stalling ~70ms.
     if (!st->have_fid_mean[idx ^ 1]) {
+        if (mean >= 10.0f) {
+            emit_frame(st, st->gray_scratch, (uint8_t)idx, 1, mean);
+            return;
+        }
         memcpy(st->first_buf, st->gray_scratch, st->out_bytes);
         st->first_fid = idx;
         st->first_mean = mean;
@@ -1170,6 +1176,128 @@ static libusb_device_handle *open_candidate_device(libusb_context *ctx, const Uv
     return matched;
 }
 
+static int try_saved_candidate_fast(
+    libusb_context *ctx,
+    const SavedDevicePref *pref,
+    int test_claim,
+    UvcStreamCandidate *out_cand
+) {
+    if (!pref || !pref->valid || pref->vid == 0 || pref->pid == 0 || pref->vs_iface < 0) {
+        return 0;
+    }
+    libusb_device **list = NULL;
+    ssize_t cnt = libusb_get_device_list(ctx, &list);
+    if (cnt < 0) return 0;
+
+    int matched = 0;
+    for (ssize_t idx = 0; idx < cnt && !matched; idx++) {
+        libusb_device *dev = list[idx];
+        struct libusb_device_descriptor dd;
+        if (libusb_get_device_descriptor(dev, &dd) != 0) continue;
+        if (dd.idVendor != pref->vid || dd.idProduct != pref->pid) continue;
+
+        struct libusb_config_descriptor *cfg = NULL;
+        if (libusb_get_active_config_descriptor(dev, &cfg) != 0 || !cfg) continue;
+
+        VcGroup vc_groups[8];
+        int vc_count = 0;
+        const struct libusb_interface *target_vs = NULL;
+
+        for (int i = 0; i < cfg->bNumInterfaces; i++) {
+            const struct libusb_interface *ifc = &cfg->interface[i];
+            for (int a = 0; a < ifc->num_altsetting; a++) {
+                const struct libusb_interface_descriptor *d = &ifc->altsetting[a];
+                if (d->bInterfaceClass == LIBUSB_CLASS_VIDEO && d->bInterfaceSubClass == 1) {
+                    if (vc_count < 8 && d->extra && d->extra_length > 0) {
+                        parse_vc_descriptors(d->extra, d->extra_length, d->bInterfaceNumber, &vc_groups[vc_count]);
+                        vc_count++;
+                    }
+                } else if (d->bInterfaceClass == LIBUSB_CLASS_VIDEO && d->bInterfaceSubClass == 2 &&
+                           d->bInterfaceNumber == pref->vs_iface) {
+                    target_vs = ifc;
+                }
+            }
+        }
+
+        if (!target_vs) {
+            libusb_free_config_descriptor(cfg);
+            continue;
+        }
+
+        VsFormatPick fmt;
+        memset(&fmt, 0, sizeof(fmt));
+        uint8_t vs_ep = pref->vs_ep;
+        for (int a = 0; a < target_vs->num_altsetting; a++) {
+            const struct libusb_interface_descriptor *da = &target_vs->altsetting[a];
+            if (da->extra && da->extra_length > 0) {
+                scan_vs_formats(da->extra, da->extra_length, &fmt, &vs_ep);
+            }
+            if (vs_ep == 0 && da->bNumEndpoints > 0 && (da->endpoint[0].bEndpointAddress & 0x80)) {
+                vs_ep = da->endpoint[0].bEndpointAddress;
+            }
+        }
+
+        const VcGroup *owner_vc = NULL;
+        for (int k = 0; k < vc_count; k++) {
+            if (pref->vc_iface >= 0 && vc_groups[k].vc_iface == pref->vc_iface) {
+                owner_vc = &vc_groups[k];
+                break;
+            }
+            for (int j = 0; j < vc_groups[k].linked_count; j++) {
+                if (vc_groups[k].linked_vs[j] == pref->vs_iface) {
+                    owner_vc = &vc_groups[k];
+                    break;
+                }
+            }
+            if (owner_vc) break;
+        }
+
+        libusb_device_handle *h = NULL;
+        int openable = (libusb_open(dev, &h) == 0 && h != NULL);
+        int claimable = !test_claim;
+        if (test_claim && openable) {
+            if (libusb_claim_interface(h, pref->vs_iface) == 0) {
+                claimable = 1;
+                libusb_release_interface(h, pref->vs_iface);
+            }
+        }
+        if (h) libusb_close(h);
+
+        int true_ir_fmt = (fmt.pix_fmt == PIX_L8 || fmt.pix_fmt == PIX_Y16);
+        int has_ms_xu = (owner_vc && owner_vc->has_ms_ir_xu);
+        if (openable && claimable && fmt.found && (true_ir_fmt || has_ms_xu || pref->vs_iface >= 2)) {
+            memset(out_cand, 0, sizeof(*out_cand));
+            out_cand->vid = dd.idVendor;
+            out_cand->pid = dd.idProduct;
+            out_cand->bus = libusb_get_bus_number(dev);
+            out_cand->addr = libusb_get_device_address(dev);
+            out_cand->vc_iface = owner_vc ? owner_vc->vc_iface : (pref->vc_iface >= 0 ? pref->vc_iface : (pref->vs_iface > 0 ? pref->vs_iface - 1 : 0));
+            out_cand->vs_iface = pref->vs_iface;
+            out_cand->vs_ep = vs_ep;
+            find_alt_for_payload(cfg, pref->vs_iface, vs_ep, 1024, &out_cand->best_alt, &out_cand->best_pkt_size);
+            out_cand->format_index = fmt.format_index;
+            out_cand->frame_index = fmt.frame_index;
+            out_cand->frame_interval = fmt.frame_interval;
+            out_cand->width = fmt.width;
+            out_cand->height = fmt.height;
+            out_cand->fps = fmt.fps;
+            out_cand->bpp = fmt.bpp;
+            out_cand->pix_fmt = fmt.pix_fmt;
+            snprintf(out_cand->format_name, sizeof(out_cand->format_name), "%s", fmt.format_name);
+            out_cand->ir_xu_unit = owner_vc ? owner_vc->ir_xu_unit : pref->ir_xu_unit;
+            out_cand->ir_xu_cs = (owner_vc && owner_vc->has_ms_ir_xu) ? 9 : pref->ir_xu_cs;
+            out_cand->openable = 1;
+            out_cand->claimable = 1;
+            out_cand->is_likely_ir = 1;
+            matched = 1;
+        }
+        libusb_free_config_descriptor(cfg);
+    }
+
+    libusb_free_device_list(list, 1);
+    return matched;
+}
+
 int main(int argc, char **argv) {
     int check_only = 0;
     int probe_only = 0;
@@ -1224,11 +1352,19 @@ int main(int argc, char **argv) {
     }
 
     UvcStreamCandidate cands[MAX_STREAMS];
+    UvcStreamCandidate fast_cand;
     int test_claim = !probe_only;
-    int cand_count = discover_uvc_candidates(ctx, cands, MAX_STREAMS, test_claim);
-    const UvcStreamCandidate *target = pick_target_candidate(cands, cand_count, &pref, !probe_only);
-    if (!target && scan_only) {
-        target = pick_target_candidate(cands, cand_count, &pref, 0);
+    int cand_count = 0;
+    const UvcStreamCandidate *target = NULL;
+
+    if (!scan_only && !save_cfg && pref.valid && try_saved_candidate_fast(ctx, &pref, !probe_only, &fast_cand)) {
+        target = &fast_cand;
+    } else {
+        cand_count = discover_uvc_candidates(ctx, cands, MAX_STREAMS, test_claim);
+        target = pick_target_candidate(cands, cand_count, &pref, !probe_only);
+        if (!target && scan_only) {
+            target = pick_target_candidate(cands, cand_count, &pref, 0);
+        }
     }
 
     if (save_cfg && target && target->is_likely_ir) {
@@ -1403,7 +1539,7 @@ int main(int argc, char **argv) {
 
     struct timeval t0;
     gettimeofday(&t0, NULL);
-    struct timeval tv = {0, 30000};
+    struct timeval tv = {0, 15000};
 
     while (!g_stop && st->active_xfers > 0) {
         if (timeout_ms > 0 && elapsed_ms(&t0) >= timeout_ms) break;

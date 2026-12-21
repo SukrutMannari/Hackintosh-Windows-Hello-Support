@@ -4,7 +4,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
 
-VERSION="2.3"
+VERSION="2.3.1"
 OUT_NAME="Glance-Hackintosh-IR-v${VERSION}-Intel"
 STAGE_DIR="$DIR/dist_hackintosh"
 BUNDLE_DIR="$STAGE_DIR/$OUT_NAME"
@@ -41,13 +41,8 @@ codesign --force -s - \
 codesign --verify --strict "$BUNDLE_DIR/Glance.app"
 
 # 3. Copy documentation & LICENSE
-if [ -f "$DIR/README.md" ]; then
-    cp "$DIR/README.md" "$BUNDLE_DIR/README-HACKINTOSH.md"
-elif [ -f "$DIR/HACKINTOSH_IR.md" ]; then
-    cp "$DIR/HACKINTOSH_IR.md" "$BUNDLE_DIR/README-HACKINTOSH.md"
-fi
+cp "$DIR/HACKINTOSH_IR.md" "$BUNDLE_DIR/README-HACKINTOSH.md"
 cp "$DIR/LICENSE" "$BUNDLE_DIR/LICENSE"
-cp "$DIR/CONTRIBUTORS.md" "$BUNDLE_DIR/CONTRIBUTORS.md" 2>/dev/null || true
 
 # 4. Create standalone double-clickable Check-USB-IR-Sensor.command
 cat << 'EOF' > "$BUNDLE_DIR/Check-USB-IR-Sensor.command"

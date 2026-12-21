@@ -93,6 +93,8 @@ MACFACEID_DEST="$APP_OUT/Contents/Resources/MacFaceID"
 mkdir -p "$MACFACEID_DEST/models" "$MACFACEID_DEST/templates" "$MACFACEID_DEST/pam"
 cp "$DIR/MacFaceID/enroll_face.py" "$MACFACEID_DEST/"
 cp "$DIR/MacFaceID/verify_face.py" "$MACFACEID_DEST/"
+cp "$DIR/MacFaceID/verify_worker.py" "$MACFACEID_DEST/"
+cp "$DIR/MacFaceID/face_verify_core.py" "$MACFACEID_DEST/"
 cp "$DIR/MacFaceID/face_profiles.py" "$MACFACEID_DEST/"
 cp "$DIR/MacFaceID/ir_camera.py" "$MACFACEID_DEST/"
 cp "$DIR/MacFaceID/download_models.py" "$MACFACEID_DEST/"
@@ -111,7 +113,7 @@ cp "$DIR/MacFaceID/models/"*.onnx "$MACFACEID_DEST/models/" 2>/dev/null || true
 if [ -d "$DIR/MacFaceID/python_x86" ]; then
     ditto "$DIR/MacFaceID/python_x86" "$MACFACEID_DEST/python_x86"
     ln -sfn "python_x86" "$MACFACEID_DEST/python"
-    "$MACFACEID_DEST/python/bin/python3" -c "import cv2, numpy, encodings, json, ctypes, subprocess, getpass, pwd, signal" 2>/dev/null || true
+    "$MACFACEID_DEST/python/bin/python3" -c "import cv2, numpy, encodings, json, ctypes, subprocess, getpass, pwd, signal, queue, threading" 2>/dev/null || true
 fi
 
 # Clean any stray .DS_Store or top-level MacFaceID script __pycache__ before signing

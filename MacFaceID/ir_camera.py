@@ -171,6 +171,7 @@ class IRCaptureStream:
         self._latest_bgr = None
         self._latest_mean = 0.0
         self._frame_seq = 0
+        self._last_read_seq = 0
         self._closed = False
         self._reader_thread = None
         self.last_mean_luma = 0.0
@@ -256,6 +257,21 @@ class IRCaptureStream:
                     self._cond.wait(timeout=rem)
             if self._latest_bgr is None:
                 return False, None
+            self._last_read_seq = self._frame_seq
+            self.last_mean_luma = self._latest_mean
+            return True, self._latest_bgr.copy()
+
+    def read_fresh(self, timeout=0.35):
+        deadline = time.time() + timeout
+        with self._cond:
+            while self._frame_seq == self._last_read_seq and not self._closed:
+                rem = deadline - time.time()
+                if rem <= 0:
+                    break
+                self._cond.wait(timeout=rem)
+            if self._latest_bgr is None or self._frame_seq == self._last_read_seq:
+                return False, None
+            self._last_read_seq = self._frame_seq
             self.last_mean_luma = self._latest_mean
             return True, self._latest_bgr.copy()
 

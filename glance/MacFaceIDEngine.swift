@@ -119,7 +119,7 @@ nonisolated struct USBIRScanReport: Codable, Sendable {
 final class MacFaceIDEngine: @unchecked Sendable {
     static let shared = MacFaceIDEngine()
     static let profilesDidChangeNotification = Notification.Name("com.sukrutmannari.glance.macFaceIDProfilesDidChange")
-    private static let logger = Logger(subsystem: "com.sukrutmannari.glance", category: "MacFaceIDEngine")
+    private nonisolated static let logger = Logger(subsystem: "com.sukrutmannari.glance", category: "MacFaceIDEngine")
 
     private var resolvedPythonBinary: String {
         let fm = FileManager.default
@@ -314,8 +314,20 @@ final class MacFaceIDEngine: @unchecked Sendable {
         (resolvedPythonBinary, resolvedScriptPath(named: "verify_face.py"))
     }
 
-    private var activeProcess: Process?
-    private let lock = NSLock()
+    private nonisolated(unsafe) var activeProcess: Process?
+    private nonisolated let lock = NSLock()
+
+    // Persistent warm worker keeps Python + OpenCV + YuNet/SFace loaded in RAM with zero camera/USB use while idle.
+    private nonisolated let workerLock = NSLock()
+    private nonisolated(unsafe) var workerProcess: Process?
+    private nonisolated(unsafe) var workerStdin: FileHandle?
+    private nonisolated(unsafe) var workerStdout: FileHandle?
+    private nonisolated(unsafe) var workerLineBuffer = Data()
+    private nonisolated(unsafe) var workerReady = false
+    private nonisolated(unsafe) var workerReadyWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
+    private nonisolated(unsafe) var pendingWorkerReqID: String?
+    private nonisolated(unsafe) var pendingWorkerContinuation: CheckedContinuation<MacFaceIDResult?, Never>?
+    private nonisolated(unsafe) var pendingWorkerDarkHandler: (@Sendable () -> Void)?
 
     private func setActiveProcess(_ process: Process?) {
         lock.lock()
@@ -323,7 +335,239 @@ final class MacFaceIDEngine: @unchecked Sendable {
         lock.unlock()
     }
 
-    func cancel() {
+    func warmUp(username: String = NSUserName()) {
+        DispatchQueue.global(qos: .utility).async { [self] in
+            _ = self.startWorkerIfNeeded(username: username)
+        }
+    }
+
+    private func startWorkerIfNeeded(username: String) -> Bool {
+        let scriptPath = resolvedScriptPath(named: "verify_worker.py")
+        guard FileManager.default.fileExists(atPath: scriptPath) else { return false }
+
+        workerLock.lock()
+        if let proc = workerProcess, proc.isRunning {
+            workerLock.unlock()
+            return true
+        }
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: resolvedPythonBinary)
+        proc.arguments = ["-u", "-B", scriptPath, username]
+        var env = ProcessInfo.processInfo.environment
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        proc.environment = env
+
+        let inPipe = Pipe()
+        let outPipe = Pipe()
+        proc.standardInput = inPipe
+        proc.standardOutput = outPipe
+        proc.standardError = FileHandle.nullDevice
+
+        workerProcess = proc
+        workerStdin = inPipe.fileHandleForWriting
+        workerStdout = outPipe.fileHandleForReading
+        workerLineBuffer.removeAll(keepingCapacity: true)
+        workerReady = false
+        workerLock.unlock()
+
+        outPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty {
+                self?.handleWorkerEOF()
+                return
+            }
+            self?.consumeWorkerChunk(chunk)
+        }
+
+        proc.terminationHandler = { [weak self] terminated in
+            outPipe.fileHandleForReading.readabilityHandler = nil
+            self?.handleWorkerExit(process: terminated)
+        }
+
+        do {
+            try proc.run()
+            Self.logger.info("Started warm MacFaceID verification worker (pid \(proc.processIdentifier, privacy: .public))")
+            return true
+        } catch {
+            outPipe.fileHandleForReading.readabilityHandler = nil
+            Self.logger.error("Failed to start warm MacFaceID worker: \(error.localizedDescription, privacy: .public)")
+            handleWorkerExit(process: proc)
+            return false
+        }
+    }
+
+    private nonisolated func consumeWorkerChunk(_ chunk: Data) {
+        var lines: [Data] = []
+        workerLock.lock()
+        workerLineBuffer.append(chunk)
+        while let nl = workerLineBuffer.firstIndex(of: 0x0A) {
+            let lineData = workerLineBuffer.subdata(in: 0..<nl)
+            workerLineBuffer.removeSubrange(0...nl)
+            if !lineData.isEmpty {
+                lines.append(lineData)
+            }
+        }
+        workerLock.unlock()
+
+        for lineData in lines {
+            guard let obj = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
+                  let event = obj["event"] as? String else { continue }
+
+            switch event {
+            case "ready":
+                var waiters: [CheckedContinuation<Bool, Never>] = []
+                workerLock.lock()
+                workerReady = true
+                waiters = Array(workerReadyWaiters.values)
+                workerReadyWaiters.removeAll()
+                workerLock.unlock()
+                for w in waiters { w.resume(returning: true) }
+
+            case "edge_light":
+                let reqID = obj["id"] as? String
+                var handler: (@Sendable () -> Void)?
+                workerLock.lock()
+                if let reqID, reqID == pendingWorkerReqID {
+                    handler = pendingWorkerDarkHandler
+                }
+                workerLock.unlock()
+                handler?()
+
+            case "result":
+                let reqID = obj["id"] as? String
+                let status = (obj["status"] as? Int) ?? (obj["status"] as? NSNumber)?.intValue ?? 2
+                let profile = obj["profile"] as? String
+                let detail = obj["detail"] as? String ?? ""
+
+                var cont: CheckedContinuation<MacFaceIDResult?, Never>?
+                workerLock.lock()
+                if let reqID, reqID == pendingWorkerReqID {
+                    cont = pendingWorkerContinuation
+                    pendingWorkerReqID = nil
+                    pendingWorkerContinuation = nil
+                    pendingWorkerDarkHandler = nil
+                }
+                workerLock.unlock()
+
+                if let cont {
+                    if status == 0 {
+                        let resolved = (profile?.isEmpty == false) ? profile : nil
+                        cont.resume(returning: .matched(profileName: resolved))
+                    } else if status == 1 || status == 143 {
+                        cont.resume(returning: .noMatch)
+                    } else {
+                        cont.resume(returning: .error(detail.isEmpty ? "Verification error (exit \(status))" : detail))
+                    }
+                }
+
+            default:
+                break
+            }
+        }
+    }
+
+    private func handleWorkerEOF() {
+        var waiters: [CheckedContinuation<Bool, Never>] = []
+        var cont: CheckedContinuation<MacFaceIDResult?, Never>?
+        workerLock.lock()
+        workerReady = false
+        waiters = Array(workerReadyWaiters.values)
+        workerReadyWaiters.removeAll()
+        cont = pendingWorkerContinuation
+        pendingWorkerReqID = nil
+        pendingWorkerContinuation = nil
+        pendingWorkerDarkHandler = nil
+        workerLock.unlock()
+        for w in waiters { w.resume(returning: false) }
+        cont?.resume(returning: nil)
+    }
+
+    private func handleWorkerExit(process: Process) {
+        var waiters: [CheckedContinuation<Bool, Never>] = []
+        var cont: CheckedContinuation<MacFaceIDResult?, Never>?
+        workerLock.lock()
+        if workerProcess === process {
+            workerProcess = nil
+            workerStdin = nil
+            workerStdout = nil
+            workerReady = false
+        }
+        waiters = Array(workerReadyWaiters.values)
+        workerReadyWaiters.removeAll()
+        cont = pendingWorkerContinuation
+        pendingWorkerReqID = nil
+        pendingWorkerContinuation = nil
+        pendingWorkerDarkHandler = nil
+        workerLock.unlock()
+        for w in waiters { w.resume(returning: false) }
+        cont?.resume(returning: nil)
+    }
+
+    private func waitForWorkerReady(username: String, timeoutSeconds: Double = 1.6) async -> Bool {
+        if !startWorkerIfNeeded(username: username) { return false }
+
+        let alreadyReady: Bool = workerLock.withLock { workerReady }
+        if alreadyReady { return true }
+
+        let gotReady: Bool = await withCheckedContinuation { continuation in
+            workerLock.lock()
+            if workerReady {
+                workerLock.unlock()
+                continuation.resume(returning: true)
+                return
+            }
+            if workerProcess?.isRunning != true {
+                workerLock.unlock()
+                continuation.resume(returning: false)
+                return
+            }
+            let waiterID = UUID()
+            workerReadyWaiters[waiterID] = continuation
+            workerLock.unlock()
+
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeoutSeconds) { [weak self] in
+                guard let self else { return }
+                var timedOutCont: CheckedContinuation<Bool, Never>?
+                self.workerLock.lock()
+                timedOutCont = self.workerReadyWaiters.removeValue(forKey: waiterID)
+                self.workerLock.unlock()
+                timedOutCont?.resume(returning: false)
+            }
+        }
+        return gotReady
+    }
+
+    private nonisolated func sendWorkerCancel(reqID: String) {
+        guard let stdin = workerLock.withLock({ workerStdin }),
+              let data = try? JSONSerialization.data(withJSONObject: ["cmd": "cancel", "id": reqID]) else { return }
+        var payload = data
+        payload.append(0x0A)
+        try? stdin.write(contentsOf: payload)
+    }
+
+    func shutdownWorker() {
+        var proc: Process?
+        var stdin: FileHandle?
+        workerLock.lock()
+        proc = workerProcess
+        stdin = workerStdin
+        workerProcess = nil
+        workerStdin = nil
+        workerStdout = nil
+        workerReady = false
+        workerLock.unlock()
+        if let stdin, let data = try? JSONSerialization.data(withJSONObject: ["cmd": "shutdown"]) {
+            var payload = data
+            payload.append(0x0A)
+            try? stdin.write(contentsOf: payload)
+        }
+        if let proc, proc.isRunning {
+            proc.terminate()
+        }
+    }
+
+    nonisolated func cancel() {
         lock.lock()
         let proc = activeProcess
         activeProcess = nil
@@ -331,6 +575,107 @@ final class MacFaceIDEngine: @unchecked Sendable {
         if let proc, proc.isRunning {
             Self.logger.info("Cancelling active face verification process")
             proc.terminate()
+        }
+
+        var cancelReqID: String?
+        var pendingCont: CheckedContinuation<MacFaceIDResult?, Never>?
+        var stdin: FileHandle?
+        workerLock.lock()
+        cancelReqID = pendingWorkerReqID
+        pendingCont = pendingWorkerContinuation
+        stdin = workerStdin
+        pendingWorkerReqID = nil
+        pendingWorkerContinuation = nil
+        pendingWorkerDarkHandler = nil
+        workerLock.unlock()
+
+        if let reqID = cancelReqID, let stdin,
+           let data = try? JSONSerialization.data(withJSONObject: ["cmd": "cancel", "id": reqID]) {
+            var payload = data
+            payload.append(0x0A)
+            try? stdin.write(contentsOf: payload)
+        }
+        pendingCont?.resume(returning: .noMatch)
+    }
+
+    private func runViaWarmWorker(
+        username: String,
+        timeoutSeconds: Double,
+        threshold: Double,
+        edgeLightThreshold: Double?,
+        sourcePref: String,
+        onDarkScene: (@Sendable () -> Void)?
+    ) async -> MacFaceIDResult? {
+        guard await waitForWorkerReady(username: username, timeoutSeconds: 1.5) else {
+            return nil
+        }
+
+        let reqID = UUID().uuidString
+        let cmd: [String: Any] = [
+            "cmd": "verify",
+            "id": reqID,
+            "username": username,
+            "timeout": timeoutSeconds,
+            "threshold": threshold,
+            "edge_light_threshold": (edgeLightThreshold ?? -1.0) > 0 ? (edgeLightThreshold ?? -1.0) : -1.0,
+            "camera_source": sourcePref,
+        ]
+        guard var jsonData = try? JSONSerialization.data(withJSONObject: cmd) else {
+            return nil
+        }
+        jsonData.append(0x0A)
+
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                workerLock.lock()
+                guard workerProcess?.isRunning == true,
+                      workerReady,
+                      let stdin = workerStdin,
+                      pendingWorkerContinuation == nil else {
+                    workerLock.unlock()
+                    continuation.resume(returning: nil)
+                    return
+                }
+                pendingWorkerReqID = reqID
+                pendingWorkerContinuation = continuation
+                pendingWorkerDarkHandler = onDarkScene
+                workerLock.unlock()
+
+                do {
+                    try stdin.write(contentsOf: jsonData)
+                } catch {
+                    var failCont: CheckedContinuation<MacFaceIDResult?, Never>?
+                    workerLock.lock()
+                    if pendingWorkerReqID == reqID {
+                        failCont = pendingWorkerContinuation
+                        pendingWorkerReqID = nil
+                        pendingWorkerContinuation = nil
+                        pendingWorkerDarkHandler = nil
+                    }
+                    workerLock.unlock()
+                    failCont?.resume(returning: nil)
+                    return
+                }
+
+                DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeoutSeconds + 2.5) { [weak self] in
+                    guard let self else { return }
+                    var staleCont: CheckedContinuation<MacFaceIDResult?, Never>?
+                    self.workerLock.lock()
+                    if self.pendingWorkerReqID == reqID {
+                        staleCont = self.pendingWorkerContinuation
+                        self.pendingWorkerReqID = nil
+                        self.pendingWorkerContinuation = nil
+                        self.pendingWorkerDarkHandler = nil
+                    }
+                    self.workerLock.unlock()
+                    if let staleCont {
+                        self.sendWorkerCancel(reqID: reqID)
+                        staleCont.resume(returning: .noMatch)
+                    }
+                }
+            }
+        } onCancel: {
+            self.cancel()
         }
     }
 
@@ -346,6 +691,38 @@ final class MacFaceIDEngine: @unchecked Sendable {
         syncConfigFromCameraSettings(username: username)
 
         let sourcePref = cameraSourceOverride ?? CameraDeviceCatalog.resolvedMacFaceIDSourcePreference()
+        Self.logger.info("Starting MacFaceID verification for \(username, privacy: .public), timeout=\(timeoutSeconds, privacy: .public)s, threshold=\(threshold, privacy: .public), source=\(sourcePref, privacy: .public)")
+
+        if let warmResult = await runViaWarmWorker(
+            username: username,
+            timeoutSeconds: timeoutSeconds,
+            threshold: threshold,
+            edgeLightThreshold: edgeLightThreshold,
+            sourcePref: sourcePref,
+            onDarkScene: onDarkScene
+        ) {
+            return warmResult
+        }
+
+        guard !Task.isCancelled else { return .noMatch }
+        return await verifyOneShot(
+            username: username,
+            timeoutSeconds: timeoutSeconds,
+            threshold: threshold,
+            edgeLightThreshold: edgeLightThreshold,
+            sourcePref: sourcePref,
+            onDarkScene: onDarkScene
+        )
+    }
+
+    private func verifyOneShot(
+        username: String,
+        timeoutSeconds: Double,
+        threshold: Double,
+        edgeLightThreshold: Double?,
+        sourcePref: String,
+        onDarkScene: (@Sendable () -> Void)?
+    ) async -> MacFaceIDResult {
         let paths = resolvedPaths
         let process = Process()
         process.executableURL = URL(fileURLWithPath: paths.python)
@@ -371,8 +748,6 @@ final class MacFaceIDEngine: @unchecked Sendable {
         process.standardError = pipe
 
         setActiveProcess(process)
-
-        Self.logger.info("Starting MacFaceID verification for \(username, privacy: .public), timeout=\(timeoutSeconds, privacy: .public)s, threshold=\(threshold, privacy: .public)")
 
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in

@@ -78,6 +78,9 @@ final class FaceUnlockCoordinator {
         spaceKeyMonitor.onSpaceKeyDown = { [weak self] in self?.handleSpaceKeyPress() }
         observeLockAndWakeEvents()
         observePlacesGate()
+        if isEnabled && SecureCredentialManager.isSessionUnlocked && MacFaceIDEngine.shared.isEnrolled() {
+            MacFaceIDEngine.shared.warmUp()
+        }
     }
 
     /// Opening the gate while locked arms right away — that's how Glance appears once the Mac joins a trusted network after
@@ -109,10 +112,18 @@ final class FaceUnlockCoordinator {
             _ = lockMonitor.eventCount
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
-                self?.observeLockAndWakeEvents()
+                guard let self else { return }
+                self.observeLockAndWakeEvents()
+                if self.isEnabled && SecureCredentialManager.isSessionUnlocked {
+                    MacFaceIDEngine.shared.warmUp()
+                }
                 // Brief settle delay: CGSession's reported state can lag the true state right after wake.
-                try? await Task.sleep(nanoseconds: 300_000_000)
-                self?.evaluateTrigger()
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                if !LockMonitor.isScreenActuallyLocked(),
+                   (self.lockMonitor.lastEvent == .screenLocked || self.lockMonitor.lastEvent == .wake) {
+                    try? await Task.sleep(nanoseconds: 180_000_000)
+                }
+                self.evaluateTrigger()
             }
         }
     }
@@ -181,8 +192,8 @@ final class FaceUnlockCoordinator {
         hasArmedForCurrentLock = true
         lastArmedAt = .now
         Task { [weak self] in
-            // arm() only shows a small closed notch silhouette, so this only needs a brief buffer past the login window's entrance.
-            try? await Task.sleep(nanoseconds: 250_000_000)
+            // Short settle buffer past the login window's entrance.
+            try? await Task.sleep(nanoseconds: 50_000_000)
             await self?.arm(autoScan: shouldAutoScan)
         }
     }

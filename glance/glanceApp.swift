@@ -125,6 +125,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 if SecureCredentialManager.isSessionUnlocked {
                     UNUserNotificationCenter.current()
                         .removeDeliveredNotifications(withIdentifiers: [SessionAutoLocker.noticeIdentifier])
+                    if GlanceSettings.shared.isFaceUnlockEnabled && MacFaceIDEngine.shared.isEnrolled() {
+                        MacFaceIDEngine.shared.warmUp()
+                    }
                 }
             }
         }
@@ -149,6 +152,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         } else {
             presentOnboardingGate()
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        MacFaceIDEngine.shared.shutdownWorker()
     }
 
     /// Creates or removes the status item without changing whether the app is
