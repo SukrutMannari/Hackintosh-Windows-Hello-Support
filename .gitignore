@@ -1,0 +1,32 @@
+# Build artifacts
+build/
+build_direct/
+build-arm64/
+build-universal/
+dist_hackintosh/
+dist_staging/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.backup
+.DS_Store
+
+# Release archives (attach to GitHub Releases instead of git commits)
+releases/
+*.zip
+*.dmg
+*.pkg
+
+# Local Python runtime & downloaded/enrolled biometrics data
+.venv/
+__pycache__/
+*.pyc
+MacFaceID/ir_capture
+MacFaceID/venv/
+MacFaceID/python*
+MacFaceID/models/*.onnx
+MacFaceID/templates/*.npy
+MacFaceID/templates/*.jpg
+MacFaceID/templates/*.json
+MacFaceID/config.json
+MacFaceID/ir_device.json

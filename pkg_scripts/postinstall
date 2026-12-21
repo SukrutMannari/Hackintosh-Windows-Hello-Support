@@ -1,0 +1,101 @@
+#!/bin/bash
+set -e
+
+# Target logged-in user
+CONSOLE_USER=$(stat -f '%Su' /dev/console 2>/dev/null || echo "$USER")
+USER_HOME=$(eval echo "~$CONSOLE_USER")
+
+echo "=== Glance-V2 Installer Post-Install ==="
+echo "Configuring for user: $CONSOLE_USER ($USER_HOME)"
+
+# 1. Ensure user ~/.macfaceid directories exist
+mkdir -p "$USER_HOME/.macfaceid/models"
+mkdir -p "$USER_HOME/.macfaceid/templates"
+
+# 2. Setup architecture-specific Python for all installed apps
+ARCH=$(uname -m)
+
+for APP_NAME in "Glance.app" "FaceScanner.app"; do
+    APP_DIR="/Applications/$APP_NAME/Contents/Resources/MacFaceID"
+    if [ -d "$APP_DIR" ]; then
+        if [ "$ARCH" = "arm64" ] && [ -d "$APP_DIR/python_arm64" ]; then
+            ln -sfn "$APP_DIR/python_arm64" "$APP_DIR/python"
+        elif [ -d "$APP_DIR/python_x86" ]; then
+            ln -sfn "$APP_DIR/python_x86" "$APP_DIR/python"
+        fi
+    fi
+done
+
+# 3. Link bundled standalone Python to ~/.macfaceid
+PRIMARY_DIR="/Applications/Glance.app/Contents/Resources/MacFaceID"
+if [ ! -d "$PRIMARY_DIR" ]; then
+    PRIMARY_DIR="/Applications/FaceScanner.app/Contents/Resources/MacFaceID"
+fi
+
+if [ -d "$PRIMARY_DIR" ]; then
+    if [ -x "$PRIMARY_DIR/python/bin/python3" ]; then
+        echo "[+] Linking bundled standalone Python to ~/.macfaceid/venv"
+        ln -sfn "$PRIMARY_DIR/python" "$USER_HOME/.macfaceid/python"
+        ln -sfn "$PRIMARY_DIR/python" "$USER_HOME/.macfaceid/venv"
+    fi
+
+    # 4. Copy models to ~/.macfaceid/models
+    if [ -d "$PRIMARY_DIR/models" ]; then
+        cp -n "$PRIMARY_DIR"/models/*.onnx "$USER_HOME/.macfaceid/models/" 2>/dev/null || true
+    fi
+fi
+
+# Fallback: if no bundled python, set up system venv
+if [ ! -x "$USER_HOME/.macfaceid/venv/bin/python3" ]; then
+    echo "[+] Looking for system Python..."
+    SYS_PY=""
+    for p in /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
+        if [ -x "$p" ]; then
+            SYS_PY="$p"
+            break
+        fi
+    done
+    if [ -n "$SYS_PY" ]; then
+        su - "$CONSOLE_USER" -c "$SYS_PY -m venv '$USER_HOME/.macfaceid/venv'" 2>/dev/null || true
+        su - "$CONSOLE_USER" -c "'$USER_HOME/.macfaceid/venv/bin/pip' install opencv-python numpy --quiet" 2>/dev/null || true
+    fi
+fi
+
+# 5. Set proper ownership for user data and applications
+chown -R "$CONSOLE_USER:staff" "$USER_HOME/.macfaceid" 2>/dev/null || true
+for APP_NAME in "Glance.app" "FaceScanner.app"; do
+    if [ -d "/Applications/$APP_NAME" ]; then
+        chown -R "$CONSOLE_USER:staff" "/Applications/$APP_NAME" 2>/dev/null || true
+    fi
+done
+
+# 6. Apply stable designated code requirement and camera entitlements for TCC trust
+cat << 'EOF' > /tmp/glance_camera.entitlements
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.device.camera</key>
+	<true/>
+</dict>
+</plist>
+EOF
+
+if [ -d "/Applications/Glance.app" ]; then
+    echo "[+] Signing Glance.app with stable identifier requirement and camera entitlement..."
+    codesign --force --deep -s - --entitlements /tmp/glance_camera.entitlements -r='designated => identifier "com.sukrutmannari.glance"' /Applications/Glance.app 2>/dev/null || true
+fi
+if [ -d "/Applications/FaceScanner.app" ]; then
+    echo "[+] Signing FaceScanner.app with stable identifier requirement and camera entitlement..."
+    codesign --force --deep -s - --entitlements /tmp/glance_camera.entitlements -r='designated => identifier "com.sukrut.glance.facescanner"' /Applications/FaceScanner.app 2>/dev/null || true
+fi
+rm -f /tmp/glance_camera.entitlements
+
+# 7. Clean up stale/corrupted TCC approval records
+tccutil reset Accessibility com.sukrutmannari.glance 2>/dev/null || true
+tccutil reset Accessibility com.jonathan.glance 2>/dev/null || true
+tccutil reset Camera com.sukrutmannari.glance 2>/dev/null || true
+tccutil reset Camera com.jonathan.glance 2>/dev/null || true
+
+echo "=== Glance-V2 Post-Install Complete ==="
+exit 0

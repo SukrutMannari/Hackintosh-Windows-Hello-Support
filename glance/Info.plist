@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>glance</string>
+	<key>CFBundleIconFile</key>
+	<string>GlanceIcon</string>
+	<key>CFBundleIconName</key>
+	<string>GlanceIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.sukrutmannari.glance</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Glance</string>
+	<key>CFBundleDisplayName</key>
+	<string>Glance</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>2.3</string>
+	<key>CFBundleVersion</key>
+	<string>230</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSBundleContainsCoreMLmlmodelc</key>
+	<true/>
+	<key>LSMinimumSystemVersion</key>
+	<string>15.0</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Glance uses the camera on-device to recognize your face for unlocking your Mac, and to let you enroll and preview your face in Settings.</string>
+	<key>NSCameraUseContinuityCameraDeviceType</key>
+	<true/>
+	<key>NSLocationUsageDescription</key>
+	<string>Glance uses your location only to check whether you are on a trusted Wi-Fi network or at a trusted place. It never leaves your Mac.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Glance uses your location only to check whether you are on a trusted Wi-Fi network or at a trusted place. It never leaves your Mac.</string>
+	<key>SUAutomaticallyUpdate</key>
+	<false/>
+	<key>SUEnableAutomaticChecks</key>
+	<false/>
+</dict>
+</plist>
