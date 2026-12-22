@@ -96,6 +96,7 @@ Tap this repository directly and install the app cask (or just the standalone CL
 
 ```bash
 brew tap sukrutmannari/hackintosh https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support
+brew trust sukrutmannari/hackintosh
 
 # Install Glance.app (+ ir_capture in PATH), bypassing quarantine for ad-hoc builds
 brew install --cask --no-quarantine sukrutmannari/hackintosh/glance-ir

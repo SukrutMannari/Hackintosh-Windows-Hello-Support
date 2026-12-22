@@ -10,7 +10,7 @@ cask "glance-ir" do
   homepage "https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support"
 
   depends_on arch: :x86_64
-  depends_on macos: ">= :sequoia"
+  depends_on macos: :sequoia
 
   app "Glance.app"
   binary "#{appdir}/Glance.app/Contents/Resources/MacFaceID/ir_capture"
