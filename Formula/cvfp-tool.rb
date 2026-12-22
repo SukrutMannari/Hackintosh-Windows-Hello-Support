@@ -2,15 +2,15 @@
 
 # Hardened user-space Broadcom ControlVault 3/3+ Touch ID engine & USB fingerprint scanner for macOS.
 class CvfpTool < Formula
-  desc "Hardened Broadcom ControlVault 3/3+ Touch ID engine & USB fingerprint scanner for macOS"
+  desc "Hardened ControlVault 3/3+ Touch ID engine & USB fingerprint scanner"
   homepage "https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support"
   url "https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support/archive/refs/tags/v2.4.0.tar.gz"
   sha256 "e3c1f56c97c99454b833dbb3fb34cd81faea981ab34aa3ea40c60e6b864a9196"
   license "MIT"
 
   depends_on "libusb"
-  depends_on "openssl@3"
   depends_on :macos
+  depends_on "openssl@3"
 
   def install
     libusb = Formula["libusb"]
