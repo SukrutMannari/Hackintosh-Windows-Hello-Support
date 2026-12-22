@@ -6,7 +6,7 @@ cask "glance-ir" do
 
   url "https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support/releases/download/v#{version}/Glance-Hackintosh-IR-v#{version}-Intel.dmg"
   name "Glance V2 (Windows Hello IR + ControlVault 3)"
-  desc "Windows Hello IR face unlock, ControlVault 3 Touch ID & hardened sudo PAM for Intel Hackintoshes"
+  desc "Windows Hello IR & ControlVault 3/3+ Touch ID for Intel Hackintoshes"
   homepage "https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support"
 
   depends_on arch: :x86_64
