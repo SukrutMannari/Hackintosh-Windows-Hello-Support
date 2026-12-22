@@ -73,17 +73,42 @@ struct AboutSettingsPage: View {
 
     private var updatesGroup: some View {
         SettingsGroup {
-            SettingsActionRowContent(
-                title: "Check for Updates",
-                buttonTitle: "Check",
-                isEnabled: updater.canCheckForUpdates
-            ) {
-                updater.checkForUpdates()
+            if case .available(let release) = updater.state {
+                SettingsActionRowContent(
+                    title: "Update Available: v\(release.version.description)",
+                    subtitle: updater.statusSubtitle,
+                    buttonTitle: "Install"
+                ) {
+                    updater.installAvailableUpdate()
+                }
+            } else {
+                SettingsRowContent(
+                    title: "Check for Updates",
+                    subtitle: updater.statusSubtitle
+                ) {
+                    SettingsActionButton(
+                        title: updater.isBusy ? "Working…" : "Check",
+                        isEnabled: updater.canCheckForUpdates
+                    ) {
+                        updater.checkForUpdates()
+                    }
+                }
+            }
+
+            if let progress = updater.downloadProgress {
+                ProgressView(value: progress)
+                    .progressViewStyle(.linear)
+                    .tint(GlanceTheme.accent)
+                    .padding(.horizontal, SettingsMetrics.rowHorizontalInset)
+                    .padding(.bottom, 10)
             }
 
             SettingsGroupDivider()
 
-            SettingsRowContent(title: "Automatically check for updates") {
+            SettingsRowContent(
+                title: "Automatically check for updates",
+                info: "Checks GitHub Releases over HTTPS and verifies SHA-256 checksums + code signatures before installing."
+            ) {
                 GlanceToggle(isOn: $updater.automaticallyChecksForUpdates)
             }
 

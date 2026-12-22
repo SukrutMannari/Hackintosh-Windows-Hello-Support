@@ -21,9 +21,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.5.0</string>
+	<string>2.5.1</string>
 	<key>CFBundleVersion</key>
-	<string>250</string>
+	<string>251</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
 	<key>LSBundleContainsCoreMLmlmodelc</key>
@@ -38,9 +38,5 @@
 	<string>Glance uses your location only to check whether you are on a trusted Wi-Fi network or at a trusted place. It never leaves your Mac.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Glance uses your location only to check whether you are on a trusted Wi-Fi network or at a trusted place. It never leaves your Mac.</string>
-	<key>SUAutomaticallyUpdate</key>
-	<false/>
-	<key>SUEnableAutomaticChecks</key>
-	<false/>
 </dict>
 </plist>

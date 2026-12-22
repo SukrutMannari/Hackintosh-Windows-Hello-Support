@@ -54,6 +54,7 @@ flowchart LR
 - **Hardened `sudo` PAM (`pam_cvfp.so`)**: Never executes Python, writable scripts, or user-owned sockets as `root`. Validates root-owned (`0755`, non-symlink) `/usr/local/libexec/glance/cvfp_tool` or `/usr/local/libexec/glance/fp_tool` (plus root-owned `libfprint-2.2.dylib`) and root-owned (`0600` inside `0700`) stores under `/Library/Application Support/Glance/pam_fp/`, scrubbing the child environment (`PATH=/usr/bin:/bin`, `HOME=/var/empty`).
 - **Safe lock-screen password delivery**: Both Face ID and Fingerprint unlock reuse Glance's `KeystrokeInjector`, posting events strictly to `com.apple.loginwindow`'s PID (never global HID taps) and re-checking `CGSessionScreenIsLocked` before every character.
 - **Sleep/wedge & cancellation protection**: Arms ControlVault 3 / `libfprint` readers only for bounded lock/wake windows and cleanly cancels (`SIGTERM → 0x68/0x04` on CV3; `GCancellable` watchdog in `fp_tool`) on sleep/unlock without resetting USB hubs.
+- **Cryptographically verified remote app updater (`UpdaterController`)**: Checks GitHub Releases over HTTPS (`api.github.com` / `github.com` / `objects.githubusercontent.com` host allowlist), enforces SHA-256 verification against `checksums.txt` (+ GitHub asset `digest` when present), rejects escaping symlinks, checks `Info.plist` + `codesign --verify --deep --strict`, and swaps the `.app` bundle atomically with rollback while preserving your enrolled face/fingerprint stores.
 
 ---
 
@@ -101,7 +102,7 @@ brew install sukrutmannari/hackintosh/cvfp-tool
 
 ### Option 2: Prebuilt Release (`.dmg` / `.zip`)
 
-1. Download **`Glance-Hackintosh-IR-v2.5.0-Intel.dmg`** or **`.zip`** from **[GitHub Releases](https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support/releases/latest)**.
+1. Download **`Glance-Hackintosh-IR-v2.5.1-Intel.dmg`** or **`.zip`** from **[GitHub Releases](https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support/releases/latest)** *(future releases update right inside **Glance → Settings → About → Check** or the menu bar)* .
 2. Drag **`Glance.app`** into `/Applications` and strip the quarantine flag (prebuilt releases are ad-hoc signed):
    ```bash
    xattr -cr /Applications/Glance.app

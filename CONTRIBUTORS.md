@@ -5,7 +5,7 @@
   - Universal user-space USB UVC Windows Hello IR driver & strobe frame synchronizer (`MacFaceID/ir_capture.c`)
   - Hardened Broadcom ControlVault 3/3+ (`0a5c:5840`–`5845`, `5864`–`5867`) static fingerprint engine, timestamp host-event sync, and multi-vendor USB fingerprint checker (`MacFaceID/cvfp_tool.c`)
   - Multi-vendor USB Touch ID engine (`MacFaceID/fp_tool.c`) powered by self-contained relocatable macOS `libfprint-2.2.dylib` (`MacFaceID/fp_vendor/`, 266 USB sensors across 31 drivers)
-  - Glance V2 biometrics integration (Windows Hello IR + Multi-Vendor USB Touch ID UI/coordinators, multi-face & multi-finger profiles, `loginwindow`-only CGEvent delivery, strict `0600` stores)
+  - Glance V2 biometrics integration (Windows Hello IR + Multi-Vendor USB Touch ID UI/coordinators, SHA-256 verified remote updater, multi-face & multi-finger profiles, `loginwindow`-only CGEvent delivery, strict `0600` stores)
   - Hardened `sudo` PAM biometric modules & installers (`MacFaceID/pam/pam_face.c`, `MacFaceID/pam/pam_cvfp.c`)
   - Command-Line-Tools direct build and redistributable Hackintosh release packager (`build_glance_direct.sh`, `build_hackintosh_release.sh`)
   - Homebrew Cask & Formulas (`Casks/glance-ir.rb`, `Formula/ir-capture.rb`, `Formula/cvfp-tool.rb`)

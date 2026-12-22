@@ -4,7 +4,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
 
-VERSION="2.5.0"
+VERSION="2.5.1"
 OUT_NAME="Glance-Hackintosh-IR-v${VERSION}-Intel"
 STAGE_DIR="$DIR/dist_hackintosh"
 BUNDLE_DIR="$STAGE_DIR/$OUT_NAME"

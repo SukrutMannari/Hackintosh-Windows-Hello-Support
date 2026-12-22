@@ -17,7 +17,7 @@ final class AppEnvironment {
     /// Held, not just constructed — owns a repeating timer that would silently stop enforcing auto-lock if deallocated.
     let sessionAutoLocker: SessionAutoLocker
     /// Constructed here (not started) so the About page and `AppDelegate` share one instance; `AppDelegate` calls `updater.start()`.
-    let updater = UpdaterController()
+    let updater: UpdaterController
     /// Re-checks Camera/Accessibility for the app's whole life; feeds the Settings banner and the menu bar error state.
     let permissionMonitor = PermissionMonitor()
     /// Places gate. Shared by the coordinator (which reads it before arming), the Places page, and the menu bar.
@@ -35,5 +35,9 @@ final class AppEnvironment {
             lockMonitor: faceCoord.lockMonitor
         )
         sessionAutoLocker = SessionAutoLocker(pocController: pocController)
+        updater = UpdaterController(onPrepareForRelaunch: {
+            MacFaceIDEngine.shared.shutdownWorker()
+            FingerprintEngine.shared.cancel()
+        })
     }
 }
