@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 cask "glance-ir" do
-  version "2.5.0"
-  sha256 "f2977759bc4252993c49a6a92a9733d915133c7f4e76c3bebe8b7a5008b000a6"
+  version "2.5.1"
+  sha256 "5b332e25148daf5b8527d2da351db51396bc449987610e898d683868245aa699"
 
   url "https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support/releases/download/v#{version}/Glance-Hackintosh-IR-v#{version}-Intel.dmg"
   name "Glance V2 (Windows Hello IR + Multi-Vendor Touch ID)"
