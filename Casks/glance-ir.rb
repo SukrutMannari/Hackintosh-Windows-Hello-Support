@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
 cask "glance-ir" do
-  version "2.4.0"
-  sha256 "203b9703157422e6610ccf28bbf57f0b3827d4094068f5f23d38bed10d8e3037"
+  version "2.5.0"
+  sha256 "f2977759bc4252993c49a6a92a9733d915133c7f4e76c3bebe8b7a5008b000a6"
 
   url "https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support/releases/download/v#{version}/Glance-Hackintosh-IR-v#{version}-Intel.dmg"
-  name "Glance V2 (Windows Hello IR + ControlVault 3)"
-  desc "Windows Hello IR & ControlVault 3/3+ Touch ID for Intel Hackintoshes"
+  name "Glance V2 (Windows Hello IR + Multi-Vendor Touch ID)"
+  desc "Windows Hello IR & Multi-Vendor Touch ID for Intel Hackintoshes"
   homepage "https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support"
 
   depends_on arch: :x86_64
@@ -15,6 +15,7 @@ cask "glance-ir" do
   app "Glance.app"
   binary "#{appdir}/Glance.app/Contents/Resources/MacFaceID/ir_capture"
   binary "#{appdir}/Glance.app/Contents/Resources/MacFaceID/cvfp_tool"
+  binary "#{appdir}/Glance.app/Contents/Resources/MacFaceID/fp_tool"
 
   zap trash: [
     "~/.macfaceid/config.json",
@@ -32,6 +33,7 @@ cask "glance-ir" do
     Scan your USB sensors in Glance -> Settings -> Camera / Fingerprint, or run:
       ir_capture --scan
       cvfp_tool scan
+      fp_tool scan
 
     Optional sudo Face ID:
       sudo bash #{appdir}/Glance.app/Contents/Resources/MacFaceID/pam/install_pam.sh

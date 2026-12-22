@@ -4,8 +4,8 @@
 class IrCapture < Formula
   desc "User-space USB UVC Windows Hello IR scanner and capture helper for macOS"
   homepage "https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support"
-  url "https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support/archive/refs/tags/v2.4.0.tar.gz"
-  sha256 "e3c1f56c97c99454b833dbb3fb34cd81faea981ab34aa3ea40c60e6b864a9196"
+  url "https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support/archive/refs/tags/v2.5.0.tar.gz"
+  sha256 "b24a5dd558fd98880da8d1bcd5a1e6348d0d2e2c17b86061f11ba792c6ba45f0"
   license "MIT"
 
   depends_on "libusb"
