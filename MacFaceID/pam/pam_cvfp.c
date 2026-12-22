@@ -1,12 +1,14 @@
 /*
- * pam_cvfp.c — Hardened PAM module for Broadcom ControlVault 3/3+ sudo auth.
+ * pam_cvfp.c — Hardened PAM module for Glance Touch ID sudo auth
+ *              (Broadcom ControlVault 3/3+ AND multi-vendor libfprint USB).
  *
  * Security invariants:
  *  - Executes ONLY root-owned /usr/local/libexec/glance/cvfp_tool (0755, uid 0)
- *    with a scrubbed environment (PATH/HOME=/var/empty). Never runs Python or
- *    user-writable scripts as root, and never queries user-owned Unix sockets.
- *  - Verifies ONLY against root-owned /Library/Application Support/Glance/pam_fp/<user>.json
- *    (0600, uid 0) inside a 0700 uid-0 directory.
+ *    or root-owned /usr/local/libexec/glance/fp_tool (0755, uid 0) paired with
+ *    root-owned /usr/local/libexec/glance/libfprint-2.2.dylib (0755, uid 0),
+ *    with a scrubbed environment (PATH=/usr/bin:/bin, HOME=/var/empty).
+ *  - Verifies ONLY against root-owned 0600 stores inside 0700 uid-0 dirs under
+ *    /Library/Application Support/Glance/pam_fp/.
  *  - Validates username strictly ([A-Za-z0-9._-], no traversal) and verifies
  *    regular-file / non-symlink / ownership metadata before fork/exec.
  *  - Fails closed (returns PAM_AUTHINFO_UNAVAIL or PAM_AUTH_ERR) on any check
@@ -31,7 +33,10 @@
 
 #define CVFP_LIBEXEC_DIR "/usr/local/libexec/glance"
 #define CVFP_HELPER_BIN  "/usr/local/libexec/glance/cvfp_tool"
+#define FP_HELPER_BIN    "/usr/local/libexec/glance/fp_tool"
+#define FP_DYLIB_PATH    "/usr/local/libexec/glance/libfprint-2.2.dylib"
 #define CVFP_PAM_DIR     "/Library/Application Support/Glance/pam_fp"
+#define FP_PAM_DIR       "/Library/Application Support/Glance/pam_fp/fprint"
 
 static int is_safe_username(const char *s) {
     if (!s || !s[0]) return 0;
@@ -78,6 +83,68 @@ static int verify_root_file(const char *path, mode_t forbidden_bits, int need_ex
     return 0;
 }
 
+static int run_helper_cv3(const char *store_path, int timeout_sec) {
+    char timeout_ms_buf[32];
+    snprintf(timeout_ms_buf, sizeof(timeout_ms_buf), "%d", timeout_sec * 1000);
+
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        char *const clean_env[] = {
+            "PATH=/usr/bin:/bin",
+            "HOME=/var/empty",
+            NULL
+        };
+        execle(CVFP_HELPER_BIN,
+               "cvfp_tool",
+               "verify",
+               "--pam",
+               "--store", store_path,
+               "--timeout", timeout_ms_buf,
+               (char *)NULL,
+               clean_env);
+        _exit(127);
+    }
+
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) return -1;
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+}
+
+static int run_helper_fp(const char *auth_user, const char *store_path, int timeout_sec) {
+    char timeout_sec_buf[32];
+    snprintf(timeout_sec_buf, sizeof(timeout_sec_buf), "%d", timeout_sec);
+
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        char *const clean_env[] = {
+            "PATH=/usr/bin:/bin",
+            "HOME=/var/empty",
+            NULL
+        };
+        execle(FP_HELPER_BIN,
+               "fp_tool",
+               "verify",
+               "--user", auth_user,
+               "--store", store_path,
+               "--root-only",
+               "--max-attempts", "2",
+               "--timeout", timeout_sec_buf,
+               (char *)NULL,
+               clean_env);
+        _exit(127);
+    }
+
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) return -1;
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+}
+
 PAM_EXTERN int
 pam_sm_authenticate(pam_handle_t *pamh, int flags, int argc, const char **argv)
 {
@@ -119,63 +186,48 @@ pam_sm_authenticate(pam_handle_t *pamh, int flags, int argc, const char **argv)
         }
     }
 
-    char store_path[512];
-    int n = snprintf(store_path, sizeof(store_path), "%s/%s.json", CVFP_PAM_DIR, auth_user);
-    if (n <= 0 || (size_t)n >= sizeof(store_path)) {
-        return PAM_AUTH_ERR;
-    }
-
-    /* Fail closed unless root-owned helper and root-owned store pass integrity checks */
-    if (verify_root_dir(CVFP_LIBEXEC_DIR, 0022) != 0 ||
-        verify_root_file(CVFP_HELPER_BIN, 0022, 1) != 0 ||
-        verify_root_dir(CVFP_PAM_DIR, 0077) != 0 ||
-        verify_root_file(store_path, 0077, 0) != 0) {
+    if (verify_root_dir(CVFP_LIBEXEC_DIR, 0022) != 0) {
         return PAM_AUTHINFO_UNAVAIL;
     }
 
-    char timeout_ms_buf[32];
-    snprintf(timeout_ms_buf, sizeof(timeout_ms_buf), "%d", timeout_sec * 1000);
+    int saw_explicit_fail = 0;
 
-    pid_t pid = fork();
-    if (pid < 0) {
-        syslog(LOG_ERR, "pam_cvfp: fork failed");
-        return PAM_AUTH_ERR;
-    }
-    if (pid == 0) {
-        char *const clean_env[] = {
-            "PATH=/usr/bin:/bin",
-            "HOME=/var/empty",
-            NULL
-        };
-        execle(CVFP_HELPER_BIN,
-               "cvfp_tool",
-               "verify",
-               "--pam",
-               "--store", store_path,
-               "--timeout", timeout_ms_buf,
-               (char *)NULL,
-               clean_env);
-        _exit(127);
-    }
-
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0) {
-        if (errno != EINTR) {
-            return PAM_AUTH_ERR;
-        }
-    }
-
-    if (WIFEXITED(status)) {
-        int code = WEXITSTATUS(status);
+    /* 1. Broadcom ControlVault 3/3+ (cvfp_tool) */
+    char cv_store[512];
+    int n1 = snprintf(cv_store, sizeof(cv_store), "%s/%s.json", CVFP_PAM_DIR, auth_user);
+    if (n1 > 0 && (size_t)n1 < sizeof(cv_store) &&
+        verify_root_file(CVFP_HELPER_BIN, 0022, 1) == 0 &&
+        verify_root_dir(CVFP_PAM_DIR, 0077) == 0 &&
+        verify_root_file(cv_store, 0077, 0) == 0) {
+        int code = run_helper_cv3(cv_store, timeout_sec);
         if (code == 0) {
             syslog(LOG_INFO, "pam_cvfp: user %s authenticated via ControlVault 3", auth_user);
             return PAM_SUCCESS;
         }
-        if (code == 2) {
-            return PAM_AUTHINFO_UNAVAIL;
+        if (code == 1) {
+            saw_explicit_fail = 1;
         }
     }
-    return PAM_AUTH_ERR;
+
+    /* 2. Multi-vendor USB sensors (fp_tool + root-owned libfprint-2.2.dylib) */
+    char fp_store[512];
+    int n2 = snprintf(fp_store, sizeof(fp_store), "%s/%s.json", FP_PAM_DIR, auth_user);
+    if (n2 > 0 && (size_t)n2 < sizeof(fp_store) &&
+        verify_root_file(FP_HELPER_BIN, 0022, 1) == 0 &&
+        verify_root_file(FP_DYLIB_PATH, 0022, 0) == 0 &&
+        verify_root_dir(FP_PAM_DIR, 0077) == 0 &&
+        verify_root_file(fp_store, 0077, 0) == 0) {
+        int code = run_helper_fp(auth_user, fp_store, timeout_sec);
+        if (code == 0) {
+            syslog(LOG_INFO, "pam_cvfp: user %s authenticated via libfprint", auth_user);
+            return PAM_SUCCESS;
+        }
+        if (code == 1) {
+            return PAM_AUTH_ERR;
+        }
+    }
+
+    return saw_explicit_fail ? PAM_AUTH_ERR : PAM_AUTHINFO_UNAVAIL;
 }
 
 PAM_EXTERN int

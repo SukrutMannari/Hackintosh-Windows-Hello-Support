@@ -1,10 +1,10 @@
 <h1 align="center">
   <br>
-  Hackintosh Windows Hello IR &amp; ControlVault 3 Biometrics
+  Hackintosh Windows Hello IR &amp; Multi-Vendor Touch ID Biometrics
   <br>
 </h1>
 
-<h3 align="center">Windows Hello IR face unlock, Broadcom ControlVault 3/3+ Touch ID, and hardened <code>sudo</code> PAM for Intel Hackintoshes — powered by Glance V2 + built-in USB hardware checkers</h3>
+<h3 align="center">Windows Hello IR face unlock, Multi-Vendor USB Touch ID (ControlVault 3/3+ &amp; 266 libfprint sensors), and hardened <code>sudo</code> PAM for Intel Hackintoshes — powered by Glance V2 + built-in USB hardware checkers</h3>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-blue.svg"></a>
@@ -14,11 +14,12 @@
 
 ---
 
-**Hackintosh-Windows-Hello-Support** brings **Windows Hello infrared (IR) facial recognition** and **Broadcom ControlVault 3 / 3+ Touch ID** to Intel Hackintosh laptops and desktops on **macOS 15 Sequoia and newer** — **with zero kernel extensions, zero EFI edits, and strict fail-closed security.**
+**Hackintosh-Windows-Hello-Support** brings **Windows Hello infrared (IR) facial recognition** and **Multi-Vendor USB Touch ID (276 supported USB models across Broadcom ControlVault 3/3+ and 31 upstream `libfprint` drivers)** to Intel Hackintosh laptops and desktops on **macOS 15 Sequoia and newer** — **with zero kernel extensions, zero EFI edits, and strict fail-closed security.**
 
 It packages **Glance V2** (based on Jonathan Zhou's MIT-licensed [Glance](https://github.com/jonnyoo/glance)) together with:
 - **`ir_capture`** — static user-space USB UVC Windows Hello IR capture engine + on-device USB IR sensor checker
-- **`cvfp_tool`** — static user-space Broadcom ControlVault 3/3+ (`0a5c:5840`–`5845`) ECDH P-256 + AES-128-CBC + HMAC-SHA256 fingerprint engine + multi-vendor USB fingerprint checker
+- **`cvfp_tool`** — static user-space Broadcom ControlVault 3/3+ (`0a5c:5840`–`5845`, `5864`–`5867`) ECDH P-256 + AES-128-CBC + HMAC-SHA256 fingerprint engine + multi-vendor USB fingerprint checker
+- **`fp_tool` + `libfprint-2.2.dylib`** — hardened user-space `libfprint` engine (`LGPL-2.1+`) supporting 266 USB fingerprint sensors across Synaptics, Goodix MOC, ELAN, EgisTec, FPC, FocalTech, Realtek, UPEK, DigitalPersona, AuthenTec, Validity, NextBiometrics, SecuGen, and Veridicom
 - **`pam_face.so` & hardened `pam_cvfp.so`** — optional `sudo` PAM biometric authentication via `/etc/pam.d/sudo_local`
 
 ---
@@ -28,15 +29,16 @@ It packages **Glance V2** (based on Jonathan Zhou's MIT-licensed [Glance](https:
 ### 1. Windows Hello IR Camera (`ir_capture`)
 Most Windows laptop webcams expose two UVC streams: RGB (`IF#0 → IF#1`, claimed by macOS `UVCAssistant` for FaceTime/Photo Booth) and monochrome IR (`IF#2 → IF#3`, left unclaimed). Glance's static `ir_capture` (`libusb-1.0` + `IOKit`) locks onto IR-lit strobe frames directly in user space, automatically falling back to RGB in clamshell mode or on non-IR webcams.
 
-### 2. Broadcom ControlVault 3 / 3+ Touch ID (`cvfp_tool`)
-Dell Latitude / Precision laptops equipped with Broadcom BCM58200 / Citadel (`VID 0x0A5C`, `PID 0x5840`–`0x5845`) leave USB Interface 0 unclaimed on macOS. Glance's static `cvfp_tool` (`libusb-1.0` + static OpenSSL `libcrypto`) runs an ephemeral ECDH P-256 key agreement + AES-128-CBC + HMAC-SHA256 channel, including interrupt-type-5 host-timestamp synchronization (`0x05 → 0x40/0x0d`) needed on Dell Latitude 7400 / newer firmware revisions.
+### 2. Multi-Vendor USB Touch ID (`cvfp_tool` & `fp_tool`)
+- **Broadcom ControlVault 3 / 3+** (`VID 0x0A5C`, `PID 0x5840`–`0x5845`, `0x5864`–`0x5867` on Dell Latitude / Precision): Static `cvfp_tool` (`libusb-1.0` + static OpenSSL `libcrypto`) runs an ephemeral ECDH P-256 key agreement + AES-128-CBC + HMAC-SHA256 channel over unclaimed USB Interface 0, including interrupt-type-5 host-timestamp synchronization (`0x05 → 0x40/0x0d`).
+- **266 USB Fingerprint Sensors (`fp_tool` + `libfprint-2.2.dylib`)**: Self-contained relocatable macOS build of upstream `libfprint` (`LGPL-2.1+`, zero external runtime dylib dependencies) supporting Match-on-Chip and host-matched USB readers from Synaptics, Goodix MOC, ELAN, EgisTec, FPC, FocalTech, Realtek, UPEK, DigitalPersona, AuthenTec, Validity, NextBiometrics, SecuGen, and Veridicom.
 
 ### Architecture
 
 ```mermaid
 flowchart LR
     CAM["USB Combo Webcam\n(UVC 1.0 / 1.1 / 1.5)"] -->|"IF#2/IF#3 (IR) or UVC Fallback"| WORKER["YuNet + SFace Worker"]
-    CV3["Broadcom ControlVault 3/3+\n(0a5c:5840-5845)"] -->|"ECDH P-256 + AES-CBC + HMAC-SHA256"| CVFP["cvfp_tool (Static libusb + libcrypto)"]
+    CV3["Broadcom CV3/3+ & 266 libfprint USB Readers"] -->|"ECDH+AES-GCM/HMAC or libfprint-2.2.dylib"| CVFP["cvfp_tool / fp_tool"]
     WORKER -->|"Match -> loginwindow PID ONLY"| GLANCE["Glance.app\n(Keychain AES-GCM + CGSession Lock Check)"]
     CVFP -->|"Allowlisted Handle Match (0x2F/0x73)"| GLANCE
     WORKER -->|"sudo Face ID"| PAMF["pam_face.so"]
@@ -47,11 +49,11 @@ flowchart LR
 
 ## Hardened Security Architecture
 
-- **No wildcard fingerprint fallback**: `cvfp_tool verify` strictly requires an explicit enrolled `handle` (`0x2F`) or 20-byte `templateId` (`0x73`) in your `0600` allowlist store, and verifies the matched handle returned by the chip is in that allowlist. Removing or pausing a finger blocks it immediately even if ControlVault flash retains the slot.
-- **Honest fail-closed hardware detection**: `cvfp_tool scan` detects third-party sensors (Synaptics `06CB`, Goodix `27C6`, ELAN `04F3`, Validity `138A`, Egis `1C7A`, etc.) and older ControlVault 1/2 (`0a5c:580x` / `583x`) and explicitly classifies them as unsupported — never spoofing or bypassing verification.
-- **Hardened `sudo` PAM (`pam_cvfp.so`)**: Never executes Python, writable scripts, or user-owned sockets as `root`. Validates root-owned (`0755`) `/usr/local/libexec/glance/cvfp_tool` and root-owned (`0600` inside `0700`) `/Library/Application Support/Glance/pam_fp/<user>.json`, scrubbing the child environment (`PATH=/usr/bin:/bin`, `HOME=/var/empty`).
+- **No wildcard fingerprint fallback**: `cvfp_tool verify` enforces an explicit enrolled `handle` (`0x2F`) or 20-byte `templateId` (`0x73`) and checks returned handles against your `0600` store; `fp_tool verify` enforces `0700`/`0600` regular-file (`O_NOFOLLOW`) template stores with strict binding of `driver`, `device_id`, `username`, and `enabled == true`. Removing or pausing a finger blocks it immediately.
+- **Honest fail-closed hardware limits**: Unsupported sensors that rely on closed proprietary Windows blobs or kernel buses — ControlVault 1/2 (`0a5c:580x`/`583x`), closed Goodix TLS (`27C6:55B4`/`538D`), Validity `138A:0090`/`0097`, and Linux-only SPI/I2C `elanspi` devices — are classified as unsupported and fail closed rather than spoofing authentication.
+- **Hardened `sudo` PAM (`pam_cvfp.so`)**: Never executes Python, writable scripts, or user-owned sockets as `root`. Validates root-owned (`0755`, non-symlink) `/usr/local/libexec/glance/cvfp_tool` or `/usr/local/libexec/glance/fp_tool` (plus root-owned `libfprint-2.2.dylib`) and root-owned (`0600` inside `0700`) stores under `/Library/Application Support/Glance/pam_fp/`, scrubbing the child environment (`PATH=/usr/bin:/bin`, `HOME=/var/empty`).
 - **Safe lock-screen password delivery**: Both Face ID and Fingerprint unlock reuse Glance's `KeystrokeInjector`, posting events strictly to `com.apple.loginwindow`'s PID (never global HID taps) and re-checking `CGSessionScreenIsLocked` before every character.
-- **BCM58200 sleep/wedge protection**: Arms ControlVault 3 only for bounded lock/wake windows and cleanly cancels (`SIGTERM → 0x68/0x04`) on sleep/unlock without issuing `libusb_reset_device()`.
+- **Sleep/wedge & cancellation protection**: Arms ControlVault 3 / `libfprint` readers only for bounded lock/wake windows and cleanly cancels (`SIGTERM → 0x68/0x04` on CV3; `GCancellable` watchdog in `fp_tool`) on sleep/unlock without resetting USB hubs.
 
 ---
 
@@ -60,8 +62,9 @@ flowchart LR
 | Feature / Hardware | Supported IDs / Streams | Notes |
 |---|---|---|
 | **Windows Hello IR Cameras** | Any unclaimed UVC `L8` / `Y800` / `GREY` / `Y16` or MS IR XU `{0f3f95dc-2632-4c4e-92c9-a04782f43bc8}` (e.g. `0BDA:58FD`, HP 840 G6, ThinkPad/Dell/XPS) | Auto-discovered by `ir_capture --scan`; RGB fallback when unavailable or in clamshell mode. |
-| **Broadcom ControlVault 3 / 3+ Touch ID** | `0A5C:5840`, `5841`, `5842`, `5843`, `5844`, `5845` (Dell Latitude 5300/5400/5531/7300/7400, Precision 7750, etc.) | Tested on `0a5c:5843` (`sudo` + Lock Screen); includes host-timestamp interrupt sync (`0x05`). |
-| **ControlVault 1/2 & Synaptics/Goodix/ELAN/Validity** | `0A5C:580x`/`583x`, `06CB:*`, `27C6:*`, `04F3:*`, `138A:*`, `1C7A:*` | Identified in `cvfp_tool scan`; **not enabled / fails closed**. |
+| **Broadcom ControlVault 3 / 3+ Touch ID** | `0A5C:5840`–`5845`, `5864`–`5867` (Dell Latitude 5300/5400/5531/7300/7400, Precision, etc.) | Hardware-tested on `0a5c:5843` (`sudo` + Lock Screen); includes host-timestamp interrupt sync (`0x05`). |
+| **266 USB Sensors (`fp_tool` / `libfprint`)** | Synaptics (`06CB`), Goodix MOC (`27C6`), ELAN (`04F3`), Egis (`1C7A`), FPC (`10A5`), FocalTech (`2808`), Realtek (`0BDA`/`2541`/`3274`), Microarray, UPEK, AuthenTec, Validity, DigitalPersona, NextBiometrics, SecuGen, Veridicom | Compiled & fail-closed security-suite verified via relocatable `libfprint-2.2.dylib` (31 drivers); awaiting community hardware reports on non-CV3 laptops. |
+| **Explicitly Unsupported (Fail Closed)** | ControlVault 1/2 (`0A5C:580x`/`583x`), closed Goodix TLS (`27C6:55B4`/`538D`), Validity `138A:0090`/`0097`, SPI/I2C `elanspi` | Classified in `scan`; relies on closed Windows firmware blobs or non-USB buses. |
 
 ---
 
@@ -75,6 +78,7 @@ flowchart LR
   ```bash
   /Applications/Glance.app/Contents/Resources/MacFaceID/ir_capture --scan
   /Applications/Glance.app/Contents/Resources/MacFaceID/cvfp_tool scan
+  /Applications/Glance.app/Contents/Resources/MacFaceID/fp_tool scan
   ```
 
 ---
@@ -87,7 +91,7 @@ flowchart LR
 brew tap sukrutmannari/hackintosh https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support
 brew trust sukrutmannari/hackintosh
 
-# Full Glance.app suite (+ ir_capture and cvfp_tool in PATH)
+# Full Glance.app suite (+ ir_capture, cvfp_tool, and fp_tool in PATH)
 brew install --cask --no-quarantine sukrutmannari/hackintosh/glance-ir
 
 # Or standalone CLI tools only:
@@ -97,13 +101,13 @@ brew install sukrutmannari/hackintosh/cvfp-tool
 
 ### Option 2: Prebuilt Release (`.dmg` / `.zip`)
 
-1. Download **`Glance-Hackintosh-IR-v2.4.0-Intel.dmg`** or **`.zip`** from **[GitHub Releases](https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support/releases/latest)**.
+1. Download **`Glance-Hackintosh-IR-v2.5.0-Intel.dmg`** or **`.zip`** from **[GitHub Releases](https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support/releases/latest)**.
 2. Drag **`Glance.app`** into `/Applications` and strip the quarantine flag (prebuilt releases are ad-hoc signed):
    ```bash
    xattr -cr /Applications/Glance.app
    ```
-3. Ensure your OpenCore USB map (`UTBMap.kext` / `USBMap.kext`) exposes your internal camera & ControlVault `HSxx` ports.
-4. Launch **Glance**, grant **Camera** and **Accessibility**, and set up **Face** (`Settings → Face`) and/or **ControlVault 3 Touch ID** (`Settings → Fingerprint`).
+3. Ensure your OpenCore USB map (`UTBMap.kext` / `USBMap.kext`) exposes your internal camera & fingerprint `HSxx` ports.
+4. Launch **Glance**, grant **Camera** and **Accessibility**, and set up **Face** (`Settings → Face`) and/or **Touch ID** (`Settings → Fingerprint`).
 
 ### Optional: Hardened `sudo` Biometrics (`/etc/pam.d/sudo_local`)
 
@@ -113,7 +117,7 @@ Run `Install-PAM-Sudo.command` or install either module from Terminal:
 # Windows Hello IR / Face ID sudo PAM
 sudo bash /Applications/Glance.app/Contents/Resources/MacFaceID/pam/install_pam.sh
 
-# Hardened ControlVault 3 Fingerprint sudo PAM (root-owned binary & 0600 root allowlist)
+# Hardened Multi-Vendor Fingerprint sudo PAM (root-owned binaries + 0600 stores)
 sudo bash /Applications/Glance.app/Contents/Resources/MacFaceID/pam/install_cvfp_pam.sh
 ```
 
@@ -143,4 +147,4 @@ bash build_hackintosh_release.sh --adhoc
 ## Contributors & License
 
 Released under the [MIT License](LICENSE). Copyright (c) 2026 Sukrut Mannari.
-Portions derived from [Glance](https://github.com/jonnyoo/glance) (Jonathan Zhou) and [controlvault3-fingerprint](https://github.com/Amossella/controlvault3-fingerprint) (Amos Lobianco & ETH-4711). See [CONTRIBUTORS.md](CONTRIBUTORS.md).
+Portions derived from [Glance](https://github.com/jonnyoo/glance) (Jonathan Zhou), [controlvault3-fingerprint](https://github.com/Amossella/controlvault3-fingerprint) (Amos Lobianco & ETH-4711), and [libfprint](https://gitlab.freedesktop.org/libfprint/libfprint) (`LGPL-2.1+`). See [CONTRIBUTORS.md](CONTRIBUTORS.md).

@@ -2,10 +2,10 @@
 //  FingerprintUnlockCoordinator.swift
 //  glance
 //
-//  Coordinates Broadcom ControlVault 3/3+ fingerprint unlock alongside
-//  FaceUnlockCoordinator without polling USB in a tight loop while asleep,
-//  preventing BCM58200 USB wedges while keeping Glance's loginwindow-only
-//  CGEvent injection and Places/Session security gates intact.
+//  Coordinates Broadcom ControlVault 3/3+ AND libfprint USB fingerprint
+//  unlock alongside FaceUnlockCoordinator without polling USB in a tight loop
+//  loop while asleep, preventing USB/BCM58200 wedges while keeping Glance's
+//  loginwindow-only CGEvent injection and Places/Session security gates intact.
 //
 
 import Foundation

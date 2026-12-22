@@ -4,7 +4,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
 
-VERSION="2.4.0"
+VERSION="2.5.0"
 OUT_NAME="Glance-Hackintosh-IR-v${VERSION}-Intel"
 STAGE_DIR="$DIR/dist_hackintosh"
 BUNDLE_DIR="$STAGE_DIR/$OUT_NAME"
@@ -37,6 +37,12 @@ fi
 if [ -x "$BUNDLE_DIR/Glance.app/Contents/Resources/MacFaceID/cvfp_tool" ]; then
     codesign --force -s - "$BUNDLE_DIR/Glance.app/Contents/Resources/MacFaceID/cvfp_tool"
 fi
+if [ -f "$BUNDLE_DIR/Glance.app/Contents/Resources/MacFaceID/libfprint-2.2.dylib" ]; then
+    codesign --force -s - "$BUNDLE_DIR/Glance.app/Contents/Resources/MacFaceID/libfprint-2.2.dylib"
+fi
+if [ -x "$BUNDLE_DIR/Glance.app/Contents/Resources/MacFaceID/fp_tool" ]; then
+    codesign --force -s - "$BUNDLE_DIR/Glance.app/Contents/Resources/MacFaceID/fp_tool"
+fi
 codesign --force -s - \
     --entitlements "$DIR/camera.entitlements" \
     -r='designated => identifier "com.sukrutmannari.glance"' \
@@ -46,8 +52,9 @@ codesign --verify --strict "$BUNDLE_DIR/Glance.app"
 # 3. Copy documentation & LICENSE
 cp "$DIR/HACKINTOSH_IR.md" "$BUNDLE_DIR/README-HACKINTOSH.md"
 cp "$DIR/LICENSE" "$BUNDLE_DIR/LICENSE"
+cp "$DIR/MacFaceID/fp_vendor/LGPL-2.1-NOTICE.txt" "$BUNDLE_DIR/LGPL-2.1-NOTICE.txt" 2>/dev/null || true
 
-# 4. Create standalone double-clickable Check-USB-IR-Sensor.command (checks BOTH IR Camera & Fingerprint readers)
+# 4. Create standalone double-clickable Check-USB-IR-Sensor.command (checks IR Camera + CV3 & libfprint Fingerprint readers)
 cat << 'EOF' > "$BUNDLE_DIR/Check-USB-IR-Sensor.command"
 #!/usr/bin/env bash
 set -e
@@ -55,6 +62,7 @@ set -e
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 IR_BIN=""
 CVFP_BIN=""
+FP_BIN=""
 
 for cand in \
     "$HERE/Glance.app/Contents/Resources/MacFaceID/ir_capture" \
@@ -76,6 +84,16 @@ for cand in \
     fi
 done
 
+for cand in \
+    "$HERE/Glance.app/Contents/Resources/MacFaceID/fp_tool" \
+    "/Applications/Glance.app/Contents/Resources/MacFaceID/fp_tool" \
+    "/usr/local/libexec/glance/fp_tool"; do
+    if [ -x "$cand" ]; then
+        FP_BIN="$cand"
+        break
+    fi
+done
+
 echo "============================================================"
 echo "   Glance On-Device USB IR & Fingerprint Sensor Checker"
 echo "============================================================"
@@ -88,19 +106,25 @@ if [ -n "$IR_BIN" ]; then
 fi
 
 if [ -n "$CVFP_BIN" ]; then
-    echo ">>> Checking Fingerprint Sensors ($CVFP_BIN scan)"
+    echo ">>> Checking ControlVault 3/3+ Sensors ($CVFP_BIN scan)"
     "$CVFP_BIN" scan || true
     echo ""
 fi
 
-if [ -z "$IR_BIN" ] && [ -z "$CVFP_BIN" ]; then
-    echo "ERROR: Could not locate ir_capture or cvfp_tool inside Glance.app."
+if [ -n "$FP_BIN" ]; then
+    echo ">>> Checking libfprint Multi-Vendor USB Sensors ($FP_BIN scan)"
+    "$FP_BIN" scan || true
+    echo ""
+fi
+
+if [ -z "$IR_BIN" ] && [ -z "$CVFP_BIN" ] && [ -z "$FP_BIN" ]; then
+    echo "ERROR: Could not locate ir_capture, cvfp_tool, or fp_tool inside Glance.app."
     read -r -p "Press Return to close..." _
     exit 1
 fi
 
 echo "--- Connected USB Camera & Biometric Nodes (IOUSB) ---"
-ioreg -p IOUSB -w0 | grep -iE "Webcam|Camera|IR|Realtek|Chicony|Sunplus|Sonix|Bison|LiteOn|Logitech|Brio|ControlVault|Broadcom|584|58200" || true
+ioreg -p IOUSB -w0 | grep -iE "Webcam|Camera|IR|Realtek|Chicony|Sunplus|Sonix|Bison|LiteOn|Logitech|Brio|ControlVault|Broadcom|584|586|58200|Synaptics|Goodix|Elan|Egis|Validity|AuthenTec|UPEK|FocalTech|Fingerprint|Biometric" || true
 echo ""
 echo "Tip: Inside Glance -> Settings -> Camera or Fingerprint you can run 'Scan USB'."
 read -r -p "Press Return to close..." _
@@ -130,8 +154,8 @@ echo "     Glance Biometric sudo PAM Installer (macOS)"
 echo "============================================================"
 echo "Choose what to enable for Terminal sudo (/etc/pam.d/sudo_local):"
 echo "  1) Windows Hello IR / Face ID (pam_face.so)"
-echo "  2) ControlVault 3 Fingerprint (hardened pam_cvfp.so)"
-echo "  3) Both Face ID and ControlVault 3 Fingerprint"
+echo "  2) Touch ID Fingerprint — ControlVault 3 + libfprint (hardened pam_cvfp.so)"
+echo "  3) Both Face ID and Touch ID Fingerprint"
 echo ""
 read -r -p "Selection [3]: " choice
 choice="${choice:-3}"

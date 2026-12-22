@@ -58,7 +58,7 @@ struct AboutSettingsPage: View {
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(SettingsMetrics.textPrimary)
 
-            Text("\(versionString) • Windows Hello IR + ControlVault 3")
+            Text("\(versionString) • Windows Hello IR + Multi-Vendor Touch ID")
                 .font(.system(size: 12))
                 .foregroundStyle(SettingsMetrics.textSecondary)
 
@@ -102,7 +102,7 @@ struct AboutSettingsPage: View {
 
             SettingsActionRowContent(
                 title: "Hackintosh Biometrics Project",
-                subtitle: "Open source • Windows Hello IR + ControlVault 3 Touch ID + PAM",
+                subtitle: "Open source • Windows Hello IR + CV3 & libfprint Touch ID + PAM",
                 buttonTitle: "GitHub"
             ) {
                 if let url = URL(string: "https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support") {
@@ -131,6 +131,8 @@ struct AboutSettingsPage: View {
                url: URL(string: "https://github.com/deepinsight/insightface")!),
         Credit(name: "ControlVault 3 Research", note: "Amos Lobianco & ETH-4711 (controlvault3-fingerprint) + CV3 host-event sync.", icon: .system("touchid"),
                url: URL(string: "https://github.com/Amossella/controlvault3-fingerprint")!),
+        Credit(name: "libfprint (LGPL-2.1+)", note: "freedesktop.org (Bastien Nocera, Daniel Drake, Benjamin Berg) — 30+ USB fingerprint drivers.", icon: .system("touchid.fill"),
+               url: URL(string: "https://gitlab.freedesktop.org/libfprint/libfprint")!),
         Credit(name: "Alcove", note: "Big design inspiration.", icon: .asset("CreditAlcove"),
                url: URL(string: "https://tryalcove.com")!),
     ]

@@ -112,6 +112,22 @@ if [ -f "$DIR/MacFaceID/cvfp_tool.c" ]; then
     fi
 fi
 
+if [ -f "$DIR/MacFaceID/fp_tool.c" ] && [ -f "$DIR/MacFaceID/fp_vendor/lib/libfprint-2.2.dylib" ]; then
+    cp "$DIR/MacFaceID/fp_vendor/lib/libfprint-2.2.dylib" "$DIR/MacFaceID/libfprint-2.2.dylib"
+    if [ ! -x "$DIR/MacFaceID/fp_tool" ] || [ "$DIR/MacFaceID/fp_tool.c" -nt "$DIR/MacFaceID/fp_tool" ] || [ "$DIR/MacFaceID/libfprint-2.2.dylib" -nt "$DIR/MacFaceID/fp_tool" ]; then
+        echo "[+] Building multi-vendor libfprint Touch ID helper..."
+        V="$DIR/MacFaceID/fp_vendor"
+        clang -O2 -Wall -Wextra -Werror -arch x86_64 -mmacosx-version-min=15.0 \
+            -I"$V/include/libfprint-2" -I"$V/include/gio-unix-2.0" -I"$V/include/gusb-1" \
+            -I"$V/include/json-glib-1.0" -I"$V/include" -I"$V/include/glib-2.0" -I"$V/lib/glib-2.0/include" \
+            -DG_INTL_STATIC_COMPILATION -DPCRE2_STATIC \
+            "$DIR/MacFaceID/fp_tool.c" \
+            "$DIR/MacFaceID/libfprint-2.2.dylib" \
+            -Wl,-rpath,@loader_path \
+            -o "$DIR/MacFaceID/fp_tool"
+    fi
+fi
+
 # 3. Embed MacFaceID engine (scripts, models, standalone x86_64 Python)
 echo "[+] Embedding MacFaceID engine (YuNet + SFace + standalone Python)..."
 MACFACEID_DEST="$APP_OUT/Contents/Resources/MacFaceID"
@@ -127,6 +143,8 @@ cp "$DIR/MacFaceID/install.sh" "$MACFACEID_DEST/"
 cp "$DIR/MacFaceID/requirements.txt" "$MACFACEID_DEST/"
 cp "$DIR/MacFaceID/ir_capture.c" "$MACFACEID_DEST/" 2>/dev/null || true
 cp "$DIR/MacFaceID/cvfp_tool.c" "$MACFACEID_DEST/" 2>/dev/null || true
+cp "$DIR/MacFaceID/fp_tool.c" "$MACFACEID_DEST/" 2>/dev/null || true
+cp "$DIR/MacFaceID/fp_vendor/LGPL-2.1-NOTICE.txt" "$MACFACEID_DEST/" 2>/dev/null || true
 cp "$DIR/MacFaceID/pam/pam_face.c" "$MACFACEID_DEST/pam/" 2>/dev/null || true
 cp "$DIR/MacFaceID/pam/install_pam.sh" "$MACFACEID_DEST/pam/" 2>/dev/null || true
 cp "$DIR/MacFaceID/pam/pam_cvfp.c" "$MACFACEID_DEST/pam/" 2>/dev/null || true
@@ -140,6 +158,11 @@ fi
 if [ -x "$DIR/MacFaceID/cvfp_tool" ]; then
     cp "$DIR/MacFaceID/cvfp_tool" "$MACFACEID_DEST/"
     chmod +x "$MACFACEID_DEST/cvfp_tool"
+fi
+if [ -x "$DIR/MacFaceID/fp_tool" ] && [ -f "$DIR/MacFaceID/libfprint-2.2.dylib" ]; then
+    cp "$DIR/MacFaceID/libfprint-2.2.dylib" "$MACFACEID_DEST/"
+    cp "$DIR/MacFaceID/fp_tool" "$MACFACEID_DEST/"
+    chmod +x "$MACFACEID_DEST/libfprint-2.2.dylib" "$MACFACEID_DEST/fp_tool"
 fi
 cp "$DIR/MacFaceID/models/"*.onnx "$MACFACEID_DEST/models/" 2>/dev/null || true
 
@@ -167,6 +190,12 @@ if [ -z "$IDENTITY" ]; then
     if [ -x "$MACFACEID_DEST/cvfp_tool" ]; then
         codesign --force -s - "$MACFACEID_DEST/cvfp_tool"
     fi
+    if [ -f "$MACFACEID_DEST/libfprint-2.2.dylib" ]; then
+        codesign --force -s - "$MACFACEID_DEST/libfprint-2.2.dylib"
+    fi
+    if [ -x "$MACFACEID_DEST/fp_tool" ]; then
+        codesign --force -s - "$MACFACEID_DEST/fp_tool"
+    fi
     codesign --force -s - --entitlements "$DIR/camera.entitlements" -r='designated => identifier "com.sukrutmannari.glance"' "$APP_OUT"
 else
     echo "[+] Signing with identity: $IDENTITY..."
@@ -175,6 +204,12 @@ else
     fi
     if [ -x "$MACFACEID_DEST/cvfp_tool" ]; then
         codesign --force -s "$IDENTITY" "$MACFACEID_DEST/cvfp_tool"
+    fi
+    if [ -f "$MACFACEID_DEST/libfprint-2.2.dylib" ]; then
+        codesign --force -s "$IDENTITY" "$MACFACEID_DEST/libfprint-2.2.dylib"
+    fi
+    if [ -x "$MACFACEID_DEST/fp_tool" ]; then
+        codesign --force -s "$IDENTITY" "$MACFACEID_DEST/fp_tool"
     fi
     codesign --force -s "$IDENTITY" --entitlements "$DIR/camera.entitlements" "$APP_OUT"
 fi

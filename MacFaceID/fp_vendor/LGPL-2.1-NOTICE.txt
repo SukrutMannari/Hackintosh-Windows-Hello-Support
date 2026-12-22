@@ -1,0 +1,14 @@
+Glance bundles `libfprint-2.2.dylib` (dynamically linked solely by the `fp_tool` companion binary) to provide user-space multi-vendor USB fingerprint support on macOS.
+
+Embedded upstream components inside `libfprint-2.2.dylib`:
+- libfprint (https://gitlab.freedesktop.org/libfprint/libfprint) — GNU Lesser General Public License v2.1 or later (LGPL-2.1+)
+- libgusb (https://github.com/hughsie/libgusb) — LGPL-2.1+
+- GLib / GObject / GIO (https://gitlab.gnome.org/GNOME/glib) — LGPL-2.1+
+- JSON-GLib (https://gitlab.gnome.org/GNOME/json-glib) — LGPL-2.1+
+- libusb (https://libusb.info) — LGPL-2.1+
+- Pixman (https://gitlab.freedesktop.org/pixman/pixman) — MIT
+- OpenSSL 3 libcrypto (https://www.openssl.org) — Apache-2.0
+- PCRE2 (https://github.com/PCRE2Project/pcre2) — BSD-3-Clause
+- proxy-libintl (https://github.com/frida/proxy-libintl) — LGPL-2.0+ / BSD-style
+
+Under LGPL-2.1+, users may replace or relink `libfprint-2.2.dylib` independently of `Glance.app` and `fp_tool`.

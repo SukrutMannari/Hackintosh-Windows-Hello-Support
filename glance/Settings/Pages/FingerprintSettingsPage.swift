@@ -2,8 +2,8 @@
 //  FingerprintSettingsPage.swift
 //  glance
 //
-//  Broadcom ControlVault 3/3+ Touch ID management, multi-finger enrollment,
-//  on-device USB fingerprint checker, and hardened PAM sudo setup.
+//  Universal Touch ID management for Broadcom ControlVault 3/3+ and ~266
+//  libfprint USB sensors, multi-finger enrollment, scanner, and hardened PAM sudo.
 //
 
 import AppKit
@@ -101,7 +101,9 @@ struct FingerprintSettingsPage: View {
                     title: "Add Fingerprint",
                     subtitle: "Give this finger a label (e.g. Right Index or Left Thumb).",
                     placeholder: "Finger \(profiles.count + 1)",
-                    buttonTitle: "Start 12-Tap Capture",
+                    buttonTitle: usbReport?.recommended?.backend == "libfprint"
+                        ? "Start Fingerprint Capture"
+                        : "Start 12-Tap Capture",
                     name: $labelDraft,
                     onConfirm: confirmAddFinger
                 )
@@ -168,7 +170,7 @@ struct FingerprintSettingsPage: View {
             pamSection
 
             SettingsCaption(
-                text: "ControlVault 3 uses hardware ECDH P-256 + AES-128-CBC + HMAC-SHA256 with fail-closed template handle matching. Stored templates use strict 0600 permissions."
+                text: "Supports ControlVault 3/3+ (0a5c:5840–5845, 5864–5867) ECDH P-256 + libfprint Match-on-Chip & NBIS USB readers (Synaptics, Goodix MOC, ELAN, EgisTec, FPC, FocalTech, Realtek, UPEK, AuthenTec, Validity) with strict 0600 stores and fail-closed verification."
             )
             .padding(.horizontal, SettingsMetrics.sectionTitleHorizontalInset)
             .padding(.top, 2)
@@ -185,7 +187,7 @@ struct FingerprintSettingsPage: View {
                     .foregroundStyle(usbReport?.supportedCount ?? 0 > 0 ? GlanceTheme.accent : SettingsMetrics.textTertiary)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Broadcom ControlVault 3/3+")
+                    Text(usbReport?.recommended?.product ?? "USB Fingerprint Sensors")
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(SettingsMetrics.textPrimary)
 
@@ -196,8 +198,10 @@ struct FingerprintSettingsPage: View {
 
                 Spacer(minLength: 8)
 
+                let rec = usbReport?.recommended
                 let ready = (usbReport?.supportedCount ?? 0) > 0
-                Text(ready ? "CV3 Ready" : "No CV3")
+                let badgeText = ready ? (rec?.backend == "libfprint" ? (rec?.driver ?? "libfprint").uppercased() : "CV3 Ready") : "No Reader"
+                Text(badgeText)
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(ready ? GlanceTheme.statusGranted : SettingsMetrics.textSecondary)
                     .padding(.horizontal, 8)
@@ -226,10 +230,13 @@ struct FingerprintSettingsPage: View {
 
     private var headerSubtitle: String {
         if profiles.isEmpty {
-            return "No fingerprints enrolled • USB 0a5c:5840–5845"
+            return "ControlVault 3/3+ & 266+ libfprint USB sensors"
         }
         let unit = activeCount == 1 ? "finger" : "fingers"
-        return "\(activeCount) of \(profiles.count) \(unit) active • ECDH P-256 hardware match"
+        let backendTag = profiles.contains(where: { $0.backend == "libfprint" })
+            ? (profiles.contains(where: { $0.backend == "cv3" }) ? "CV3 + libfprint" : "libfprint hardware/NBIS")
+            : "ECDH P-256 hardware match"
+        return "\(activeCount) of \(profiles.count) \(unit) active • \(backendTag)"
     }
 
     // MARK: - Live Enrollment Progress
@@ -291,8 +298,8 @@ struct FingerprintSettingsPage: View {
                     buttonTitle: "Add Fingerprint",
                     isButtonEnabled: (usbReport?.supportedCount ?? 0) > 0 && !isTesting,
                     caption: enrollError ?? ((usbReport?.supportedCount ?? 0) > 0
-                        ? "Requires 12 clean taps shifting center, tip, base, and edges."
-                        : "Connect or enable a ControlVault 3/3+ sensor (0a5c:5840–5845) first.")
+                        ? "Requires multiple clean touches/swipes shifting center, tip, and edges."
+                        : "Connect a ControlVault 3/3+ or supported libfprint USB reader first.")
                 ) {
                     presentAddFingerPopup()
                 }
@@ -369,10 +376,12 @@ struct FingerprintSettingsPage: View {
                     .buttonStyle(.plain)
                 }
 
-                let idTag = profile.handle > 0
-                    ? String(format: "Handle 0x%x", profile.handle)
-                    : (profile.templateId.isEmpty ? "Hardware slot" : "ID \(profile.templateId.prefix(8))…")
-                Text("\(profile.vid):\(profile.pid) • \(idTag)")
+                let idTag = profile.backend == "libfprint"
+                    ? "libfprint • \(profile.driver ?? "usb")"
+                    : (profile.handle > 0
+                        ? String(format: "CV3 • %@:%@ • 0x%x", profile.vid, profile.pid, profile.handle)
+                        : "CV3 • \(profile.vid):\(profile.pid)")
+                Text(idTag)
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(SettingsMetrics.textTertiary)
             }
@@ -429,7 +438,7 @@ struct FingerprintSettingsPage: View {
             SettingsGroup {
                 SettingsActionRowContent(
                     title: "USB Biometric Scanner",
-                    subtitle: usbReport?.summary ?? "Check USB buses for Broadcom ControlVault 3/3+ (0a5c:5840–5845) or third-party readers",
+                    subtitle: usbReport?.summary ?? "Check USB buses for ControlVault 3/3+, Synaptics, Goodix MOC, ELAN, EgisTec, FPC & more",
                     buttonTitle: isScanningUSB ? "Scanning…" : "Scan USB",
                     isEnabled: !isScanningUSB
                 ) {
@@ -598,13 +607,17 @@ struct FingerprintSettingsPage: View {
         environment.fingerprintUnlockCoordinator.setSettingsSessionActive(true)
         isEnrolling = true
         enrollStep = 0
-        enrollTarget = 12
-        enrollMessage = "Connecting to ControlVault 3 reader…"
+        enrollTarget = usbReport?.recommended?.backend == "libfprint" ? 8 : 12
+        enrollMessage = "Connecting to fingerprint sensor…"
         enrollError = nil
         testStatusMessage = nil
 
+        let rec = usbReport?.recommended
         FingerprintEngine.shared.enroll(
             name: name,
+            targetBackend: rec?.backend,
+            driver: rec?.driver,
+            deviceId: rec?.deviceId,
             onEvent: { evt in
                 enrollStep = evt.step
                 enrollTarget = max(1, evt.target)
@@ -638,7 +651,7 @@ struct FingerprintSettingsPage: View {
         environment.fingerprintUnlockCoordinator.setSettingsSessionActive(true)
         isTesting = true
         testDidMatch = nil
-        testStatusMessage = "Touch your ControlVault 3 sensor now…"
+        testStatusMessage = "Touch your fingerprint sensor now…"
 
         Task {
             let outcome = await FingerprintEngine.shared.verify(timeoutSeconds: 15)

@@ -19,6 +19,9 @@ fi
 
 rm -f /usr/local/lib/pam/pam_cvfp.so
 rm -f /usr/local/libexec/glance/cvfp_tool
+rm -f /usr/local/libexec/glance/fp_tool
+rm -f /usr/local/libexec/glance/libfprint-2.2.dylib
 rm -rf /Library/Application\ Support/Glance/pam_fp
 rm -f /var/run/glance-cvfp.lock
-echo "[+] Removed hardened ControlVault PAM files."
+rm -f /var/run/glance-fp.lock
+echo "[+] Removed hardened Glance Touch ID PAM files."

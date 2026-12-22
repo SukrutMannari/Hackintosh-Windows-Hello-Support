@@ -61,7 +61,8 @@
 #define BCM_CV_VENDOR_OUT      0x40U
 
 static const uint16_t CV3_PIDS[] = {
-    0x5840, 0x5841, 0x5842, 0x5843, 0x5844, 0x5845
+    0x5840, 0x5841, 0x5842, 0x5843, 0x5844, 0x5845,
+    0x5864, 0x5865, 0x5866, 0x5867
 };
 
 static const unsigned char MAC_SEED[23] = {
@@ -1155,7 +1156,7 @@ static int cmd_scan(int json_mode) {
             snprintf(c->family, sizeof(c->family), "%s Proprietary", vendor_name);
             snprintf(c->status, sizeof(c->status), "UNSUPPORTED_VENDOR");
             snprintf(c->reason, sizeof(c->reason),
-                     "%s closed vendor protocol (%04x:%04x) — unsupported (fails closed)",
+                     "%s sensor (%04x:%04x) — requires Glance fp_tool / libfprint or closed vendor protocol",
                      vendor_name, desc.idVendor, desc.idProduct);
             unsupported_count++;
         }
