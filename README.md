@@ -33,6 +33,30 @@ macOS `UVCAssistant` skips the secondary IR VideoStreaming interface and leaves 
 - Negotiate UVC `VS_PROBE`/`VS_COMMIT`, start isochronous transfers, pulse the IR emitter (when present), and lock onto the brighter IR-lit strobe `fid` phase.
 - Work in the dark with screen Edge Light suppressed automatically when IR is active, while falling back automatically to the standard RGB webcam in clamshell mode or on non-IR systems.
 
+### Architecture
+
+```mermaid
+flowchart LR
+    CAM["USB Combo Webcam\n(UVC 1.0 / 1.1 / 1.5)"] -->|"VC IF#0 / VS IF#1 (YUY2/MJPG)"| UVC["macOS UVCAssistant\n(Photo Booth / FaceTime / RGB Fallback)"]
+    CAM -->|"VC IF#2 / VS IF#3 (L8 / Y800 / IR XU)"| USB["ir_capture (Static libusb + IOKit)\nUser-Space Strobe Lock (~0.27s)"]
+    USB -->|"IRF1 Frames"| WORKER["Warm YuNet + SFace Worker\n(verify_worker.py / face_verify_core.py)"]
+    UVC -->|"Clamshell / Fallback"| WORKER
+    WORKER -->|"Lock Screen (~0.47s)"| GLANCE["Glance.app\n(CGEvent -> loginwindow PID)"]
+    WORKER -->|"Terminal sudo"| PAM["pam_face.so\n(/etc/pam.d/sudo_local)"]
+```
+
+---
+
+## Supported Hardware & Tested Models
+
+Any USB UVC camera exposing an unclaimed grayscale/IR stream (`L8`, `Y800`, `GREY`, `Y16`, or secondary `NV12`/`YUY2` paired with Microsoft IR Extension Unit `{0f3f95dc-2632-4c4e-92c9-a04782f43bc8}`) is discovered automatically at runtime — no hardcoded VID/PID edits required.
+
+| Machine / Hardware | macOS Tested | USB VID:PID & Interface | Sensor Specs | Status |
+|---|---|---|---|---|
+| **Dell Latitude 5300 2-in-1** (`Integrated_Webcam_HD`) | macOS 26.x / 15+ (OpenCore) | `0BDA:58FD` (`VC IF#2 → VS IF#3`, `EP 0x82`, `XU #10`) | `L8` `640×360 @ 15fps` | Verified (`IR_READY` + `sudo` PAM) |
+| **HP EliteBook 840 G6** | macOS 26.7.4 Tahoe | Composite internal UVC IR + RGB | Windows Hello IR | Community-reported working alongside RGB kext |
+| **Other Intel Hackintoshes (ThinkPad / Latitude / XPS / EliteBook / External IR)** | macOS 15+ | Auto-discovered via `ir_capture --scan` | `L8`, `Y800`, `GREY`, `NV12`, `YUY2` | Run **Settings → Camera → Scan USB** and open an issue/PR with **Copy Report** |
+
 ---
 
 ## Built-In On-Device USB IR Sensor Checker
@@ -64,9 +88,25 @@ Every copy of Glance includes an **on-device USB IR Sensor Checker** so anyone c
 
 ---
 
-## Quick Installation (Prebuilt Release)
+## Installation
 
-1. Download **`Glance-Hackintosh-IR-v2.3-Intel.dmg`** or **`.zip`** from **GitHub Releases**.
+### Option 1: Homebrew (Recommended)
+
+Tap this repository directly and install the app cask (or just the standalone CLI scanner formula):
+
+```bash
+brew tap sukrutmannari/hackintosh https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support
+
+# Install Glance.app (+ ir_capture in PATH), bypassing quarantine for ad-hoc builds
+brew install --cask --no-quarantine sukrutmannari/hackintosh/glance-ir
+
+# Or install only the standalone USB IR scanner / capture CLI
+brew install sukrutmannari/hackintosh/ir-capture
+```
+
+### Option 2: Prebuilt Release (`.dmg` / `.zip`)
+
+1. Download **`Glance-Hackintosh-IR-v2.3.1-Intel.dmg`** or **`.zip`** from **[GitHub Releases](https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support/releases/latest)**.
 2. Drag **`Glance.app`** into `/Applications`.
 3. Remove the macOS quarantine attribute before first launch (prebuilt releases are ad-hoc signed):
    ```bash
@@ -127,7 +167,7 @@ bash build_hackintosh_release.sh
 
 ## Contributors
 
-- **[Sukrut Mannari](https://github.com/SukrutMannari)** — Creator, Windows Hello UVC IR capture (`ir_capture.c`), on-device USB IR sensor checker, Glance V2 multi-face & PAM `sudo` integration, and Hackintosh packaging.
+- **[Sukrut Mannari](https://github.com/SukrutMannari)** ([sukrutmannari.com](https://sukrutmannari.com/)) — Creator, Windows Hello UVC IR capture (`ir_capture.c`), on-device USB IR sensor checker, warm Glance V2 multi-face & PAM `sudo` integration, Homebrew tap, and Hackintosh packaging.
 
 Full attribution and upstream open-source acknowledgements live in [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
