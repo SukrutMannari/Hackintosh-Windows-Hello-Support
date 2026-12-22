@@ -245,6 +245,8 @@ private struct SettingsPageScroll: View {
                 )
             case .yourFace:
                 YourFaceSettingsPage(environment: environment)
+            case .fingerprint:
+                FingerprintSettingsPage(environment: environment)
             case .password:
                 PasswordSettingsPage(pocController: environment.pocController)
             case .camera:

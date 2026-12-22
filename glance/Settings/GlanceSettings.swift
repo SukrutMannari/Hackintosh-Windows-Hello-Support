@@ -102,6 +102,7 @@ final class GlanceSettings {
 
     private enum Key {
         static let isFaceUnlockEnabled = "GlanceSettings.isFaceUnlockEnabled"
+        static let isFingerprintUnlockEnabled = "GlanceSettings.isFingerprintUnlockEnabled"
         static let matchThreshold = "GlanceSettings.matchThreshold"
         static let livenessChecksEnabled = "GlanceSettings.livenessChecksEnabled"
         static let livenessMode = "GlanceSettings.livenessMode"
@@ -143,6 +144,9 @@ final class GlanceSettings {
 
     var isFaceUnlockEnabled: Bool {
         didSet { defaults.set(isFaceUnlockEnabled, forKey: Key.isFaceUnlockEnabled) }
+    }
+    var isFingerprintUnlockEnabled: Bool {
+        didSet { defaults.set(isFingerprintUnlockEnabled, forKey: Key.isFingerprintUnlockEnabled) }
     }
     var matchThreshold: Float {
         didSet { defaults.set(matchThreshold, forKey: Key.matchThreshold) }
@@ -359,6 +363,11 @@ final class GlanceSettings {
         // Enabled by default — onboarding already enrolled a face and set a
         // password specifically to use Face Unlock.
         isFaceUnlockEnabled = defaults.object(forKey: Key.isFaceUnlockEnabled) as? Bool ?? true
+        if let storedFP = defaults.object(forKey: Key.isFingerprintUnlockEnabled) as? Bool {
+            isFingerprintUnlockEnabled = storedFP
+        } else {
+            isFingerprintUnlockEnabled = FingerprintEngine.shared.hasActiveProfiles()
+        }
         // Matches `MatchConfidenceLevel.standard` — see RecognitionSettingsPage.swift.
         matchThreshold = defaults.object(forKey: Key.matchThreshold) as? Float ?? 0.63
         livenessChecksEnabled = defaults.object(forKey: Key.livenessChecksEnabled) as? Bool ?? true

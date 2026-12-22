@@ -66,16 +66,25 @@ else
     cp -R "$DIR/glance/Resources/"* "$APP_OUT/Contents/Resources/" 2>/dev/null || true
 fi
 
-# Build static Windows Hello IR capture helper if source changed or binary missing
+# Build static Windows Hello IR capture helper & ControlVault 3 helper if source changed or binary missing
+LIBUSB_PREFIX=""
+for p in /usr/local/opt/libusb /opt/homebrew/opt/libusb; do
+    if [ -f "$p/lib/libusb-1.0.a" ] && [ -d "$p/include/libusb-1.0" ]; then
+        LIBUSB_PREFIX="$p"
+        break
+    fi
+done
+
+OPENSSL_PREFIX=""
+for p in /usr/local/opt/openssl@3 /opt/homebrew/opt/openssl@3; do
+    if [ -f "$p/lib/libcrypto.a" ] && [ -d "$p/include/openssl" ]; then
+        OPENSSL_PREFIX="$p"
+        break
+    fi
+done
+
 if [ -f "$DIR/MacFaceID/ir_capture.c" ]; then
     if [ ! -x "$DIR/MacFaceID/ir_capture" ] || [ "$DIR/MacFaceID/ir_capture.c" -nt "$DIR/MacFaceID/ir_capture" ]; then
-        LIBUSB_PREFIX=""
-        for p in /usr/local/opt/libusb /opt/homebrew/opt/libusb; do
-            if [ -f "$p/lib/libusb-1.0.a" ] && [ -d "$p/include/libusb-1.0" ]; then
-                LIBUSB_PREFIX="$p"
-                break
-            fi
-        done
         if [ -n "$LIBUSB_PREFIX" ]; then
             echo "[+] Building static Windows Hello IR capture helper..."
             clang -O2 -Wall -Wextra -arch x86_64 -I"$LIBUSB_PREFIX/include/libusb-1.0" \
@@ -83,6 +92,22 @@ if [ -f "$DIR/MacFaceID/ir_capture.c" ]; then
                 "$LIBUSB_PREFIX/lib/libusb-1.0.a" \
                 -framework IOKit -framework CoreFoundation -framework Security -lobjc \
                 -o "$DIR/MacFaceID/ir_capture"
+        fi
+    fi
+fi
+
+if [ -f "$DIR/MacFaceID/cvfp_tool.c" ]; then
+    if [ ! -x "$DIR/MacFaceID/cvfp_tool" ] || [ "$DIR/MacFaceID/cvfp_tool.c" -nt "$DIR/MacFaceID/cvfp_tool" ]; then
+        if [ -n "$LIBUSB_PREFIX" ] && [ -n "$OPENSSL_PREFIX" ]; then
+            echo "[+] Building static ControlVault 3 fingerprint helper..."
+            clang -O2 -Wall -Wextra -Werror -arch x86_64 \
+                -I"$LIBUSB_PREFIX/include/libusb-1.0" \
+                -I"$OPENSSL_PREFIX/include" \
+                "$DIR/MacFaceID/cvfp_tool.c" \
+                "$LIBUSB_PREFIX/lib/libusb-1.0.a" \
+                "$OPENSSL_PREFIX/lib/libcrypto.a" \
+                -framework IOKit -framework CoreFoundation -framework Security -lobjc \
+                -o "$DIR/MacFaceID/cvfp_tool"
         fi
     fi
 fi
@@ -101,12 +126,20 @@ cp "$DIR/MacFaceID/download_models.py" "$MACFACEID_DEST/"
 cp "$DIR/MacFaceID/install.sh" "$MACFACEID_DEST/"
 cp "$DIR/MacFaceID/requirements.txt" "$MACFACEID_DEST/"
 cp "$DIR/MacFaceID/ir_capture.c" "$MACFACEID_DEST/" 2>/dev/null || true
+cp "$DIR/MacFaceID/cvfp_tool.c" "$MACFACEID_DEST/" 2>/dev/null || true
 cp "$DIR/MacFaceID/pam/pam_face.c" "$MACFACEID_DEST/pam/" 2>/dev/null || true
 cp "$DIR/MacFaceID/pam/install_pam.sh" "$MACFACEID_DEST/pam/" 2>/dev/null || true
-chmod +x "$MACFACEID_DEST/pam/install_pam.sh" 2>/dev/null || true
+cp "$DIR/MacFaceID/pam/pam_cvfp.c" "$MACFACEID_DEST/pam/" 2>/dev/null || true
+cp "$DIR/MacFaceID/pam/install_cvfp_pam.sh" "$MACFACEID_DEST/pam/" 2>/dev/null || true
+cp "$DIR/MacFaceID/pam/uninstall_cvfp_pam.sh" "$MACFACEID_DEST/pam/" 2>/dev/null || true
+chmod +x "$MACFACEID_DEST/pam/"*.sh 2>/dev/null || true
 if [ -x "$DIR/MacFaceID/ir_capture" ]; then
     cp "$DIR/MacFaceID/ir_capture" "$MACFACEID_DEST/"
     chmod +x "$MACFACEID_DEST/ir_capture"
+fi
+if [ -x "$DIR/MacFaceID/cvfp_tool" ]; then
+    cp "$DIR/MacFaceID/cvfp_tool" "$MACFACEID_DEST/"
+    chmod +x "$MACFACEID_DEST/cvfp_tool"
 fi
 cp "$DIR/MacFaceID/models/"*.onnx "$MACFACEID_DEST/models/" 2>/dev/null || true
 
@@ -131,11 +164,17 @@ if [ -z "$IDENTITY" ]; then
     if [ -x "$MACFACEID_DEST/ir_capture" ]; then
         codesign --force -s - "$MACFACEID_DEST/ir_capture"
     fi
+    if [ -x "$MACFACEID_DEST/cvfp_tool" ]; then
+        codesign --force -s - "$MACFACEID_DEST/cvfp_tool"
+    fi
     codesign --force -s - --entitlements "$DIR/camera.entitlements" -r='designated => identifier "com.sukrutmannari.glance"' "$APP_OUT"
 else
     echo "[+] Signing with identity: $IDENTITY..."
     if [ -x "$MACFACEID_DEST/ir_capture" ]; then
         codesign --force -s "$IDENTITY" "$MACFACEID_DEST/ir_capture"
+    fi
+    if [ -x "$MACFACEID_DEST/cvfp_tool" ]; then
+        codesign --force -s "$IDENTITY" "$MACFACEID_DEST/cvfp_tool"
     fi
     codesign --force -s "$IDENTITY" --entitlements "$DIR/camera.entitlements" "$APP_OUT"
 fi

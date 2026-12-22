@@ -14,6 +14,7 @@ enum GlanceDataReset {
     static func clearAllDataAndRelaunch() {
         // Faces first — same order as removing the password, which drops the session key the store is encrypted under.
         MacFaceIDEngine.shared.deleteEnrollment()
+        FingerprintEngine.shared.deleteAll()
         FaceEnrollmentStore.shared.deleteAll()
         // Ignored on failure: the domain wipe below still sends the relaunch into onboarding, which saves a new password
         // over whatever is left.

@@ -58,7 +58,7 @@ struct AboutSettingsPage: View {
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(SettingsMetrics.textPrimary)
 
-            Text("\(versionString) • Windows Hello IR + YuNet")
+            Text("\(versionString) • Windows Hello IR + ControlVault 3")
                 .font(.system(size: 12))
                 .foregroundStyle(SettingsMetrics.textSecondary)
 
@@ -101,8 +101,8 @@ struct AboutSettingsPage: View {
             SettingsGroupDivider()
 
             SettingsActionRowContent(
-                title: "Hackintosh IR Project",
-                subtitle: "Open source • USB IR Scanner & PAM sudo",
+                title: "Hackintosh Biometrics Project",
+                subtitle: "Open source • Windows Hello IR + ControlVault 3 Touch ID + PAM",
                 buttonTitle: "GitHub"
             ) {
                 if let url = URL(string: "https://github.com/SukrutMannari/Hackintosh-Windows-Hello-Support") {
@@ -125,11 +125,13 @@ struct AboutSettingsPage: View {
     }
 
     private static let credits: [Credit] = [
-        Credit(name: "The Boring Notch", note: "For the notch window physics.", icon: "CreditBoringNotch",
+        Credit(name: "The Boring Notch", note: "For the notch window physics.", icon: .asset("CreditBoringNotch"),
                url: URL(string: "https://github.com/TheBoredTeam/boring.notch")!),
-        Credit(name: "InsightFace", note: "The ArcFace model doing the recognition.", icon: "CreditInsightFace",
+        Credit(name: "InsightFace", note: "The ArcFace model doing the recognition.", icon: .asset("CreditInsightFace"),
                url: URL(string: "https://github.com/deepinsight/insightface")!),
-        Credit(name: "Alcove", note: "Big design inspiration.", icon: "CreditAlcove",
+        Credit(name: "ControlVault 3 Research", note: "Amos Lobianco & ETH-4711 (controlvault3-fingerprint) + CV3 host-event sync.", icon: .system("touchid"),
+               url: URL(string: "https://github.com/Amossella/controlvault3-fingerprint")!),
+        Credit(name: "Alcove", note: "Big design inspiration.", icon: .asset("CreditAlcove"),
                url: URL(string: "https://tryalcove.com")!),
     ]
 
@@ -148,11 +150,15 @@ struct AboutSettingsPage: View {
 
 // MARK: - Credits
 
+private enum CreditIcon {
+    case asset(String)
+    case system(String)
+}
+
 private struct Credit {
     let name: String
     let note: String
-    /// Asset-catalog image of the project's app icon or logo.
-    let icon: String
+    let icon: CreditIcon
     let url: URL
 }
 
@@ -166,10 +172,7 @@ private struct CreditRow: View {
         } label: {
             // `SettingsRowContent`'s layout and metrics, with the project's icon leading.
             HStack(spacing: 10) {
-                Image(credit.icon)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
+                creditGlyph
                     .frame(width: 30, height: 30)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -194,6 +197,21 @@ private struct CreditRow: View {
         }
         .buttonStyle(.plain)
         .help(credit.url.absoluteString)
+    }
+
+    @ViewBuilder
+    private var creditGlyph: some View {
+        switch credit.icon {
+        case .asset(let name):
+            Image(name)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+        case .system(let name):
+            Image(systemName: name)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(GlanceTheme.accent)
+        }
     }
 }
 

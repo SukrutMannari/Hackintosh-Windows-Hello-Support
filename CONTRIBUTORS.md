@@ -3,13 +3,16 @@
 ## Maintainer & Lead Contributor
 - **Sukrut Mannari** ([@SukrutMannari](https://github.com/SukrutMannari))
   - Universal user-space USB UVC Windows Hello IR driver & strobe frame synchronizer (`MacFaceID/ir_capture.c`)
-  - On-device USB IR Sensor Checker (CLI `--scan` / `--scan-json` & Glance `Settings → Camera` interactive scanner)
-  - Glance V2 biometrics integration (multi-face profiles, IR/RGB fallback pipeline, OpenCV YuNet + SFace, Edge Light suppression)
-  - `sudo` PAM biometric module & installer (`MacFaceID/pam/pam_face.c`, `MacFaceID/pam/install_pam.sh`)
+  - Hardened Broadcom ControlVault 3/3+ (`0a5c:5840`–`5845`) static fingerprint engine, timestamp host-event sync, and multi-vendor USB fingerprint checker (`MacFaceID/cvfp_tool.c`)
+  - Glance V2 biometrics integration (Windows Hello IR + ControlVault 3 Touch ID UI/coordinators, multi-face & multi-finger profiles, `loginwindow`-only CGEvent delivery, strict `0600` stores)
+  - Hardened `sudo` PAM biometric modules & installers (`MacFaceID/pam/pam_face.c`, `MacFaceID/pam/pam_cvfp.c`)
   - Command-Line-Tools direct build and redistributable Hackintosh release packager (`build_glance_direct.sh`, `build_hackintosh_release.sh`)
+  - Homebrew Cask & Formulas (`Casks/glance-ir.rb`, `Formula/ir-capture.rb`, `Formula/cvfp-tool.rb`)
 
 ## Upstream & Open-Source Acknowledgements
-- **[Glance](https://github.com/jonnyoo/glance)** by Jonathan Zhou — Original macOS Face ID app architecture, notch/island animations, Keychain + Touch ID session model, and UI components (MIT License)
+- **[Glance](https://github.com/jonnyoo/glance)** by Jonathan Zhou — Original macOS Face ID app architecture, notch/island animations, Keychain session model, and UI components (MIT License)
+- **[controlvault3-fingerprint](https://github.com/Amossella/controlvault3-fingerprint)** by Amos Lobianco & ETH-4711 — Broadcom BCM58200 / ControlVault 3 ECDH P-256 + AES-CBC + HMAC-SHA256 secure-channel protocol discovery & macOS/Linux port (MIT License)
+- **[controlvault-fingerprint-passkey-toolkit](https://github.com/GrecAndrei/controlvault-fingerprint-passkey-toolkit)** — `CV_GET_HOST_TIMESTAMP_INTERRUPT` (interrupt type `5` / control request `0x40:0x0d`) compatibility fix for Latitude 7400 / newer Citadel firmware
 - **[OpenCV Zoo](https://github.com/opencv/opencv_zoo)** / **[InsightFace](https://github.com/deepinsight/insightface)** — YuNet face detection, SFace, and ArcFace embeddings
-- **[libusb](https://libusb.info/)** — User-space USB control & isochronous transfers
+- **[libusb](https://libusb.info/)** & **[OpenSSL](https://www.openssl.org/)**
 - **[The Boring Notch](https://github.com/TheBoredTeam/boring.notch)** & **[Alcove](https://tryalcove.com)** — Notch/Dynamic Island inspiration and physics

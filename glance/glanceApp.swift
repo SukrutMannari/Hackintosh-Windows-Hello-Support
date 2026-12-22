@@ -156,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     func applicationWillTerminate(_ notification: Notification) {
         MacFaceIDEngine.shared.shutdownWorker()
+        FingerprintEngine.shared.cancel()
     }
 
     /// Creates or removes the status item without changing whether the app is

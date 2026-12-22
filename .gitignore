@@ -22,6 +22,7 @@ releases/
 __pycache__/
 *.pyc
 MacFaceID/ir_capture
+MacFaceID/cvfp_tool
 MacFaceID/venv/
 MacFaceID/python*
 MacFaceID/models/*.onnx

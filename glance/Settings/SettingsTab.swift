@@ -11,6 +11,7 @@ import SwiftUI
 enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     case general
     case yourFace
+    case fingerprint
     case password
     case camera
     case recognition
@@ -24,6 +25,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .general: return "General"
         case .yourFace: return "Face"
+        case .fingerprint: return "Fingerprint"
         case .password: return "Password"
         case .camera: return "Camera"
         case .recognition: return "Recognition"
@@ -39,6 +41,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .general: return .system("gearshape.fill")
         case .yourFace: return .asset("MenuBarIcon")
+        case .fingerprint: return .system("touchid")
         case .password: return .system("lock.fill")
         case .camera: return .system("video.fill")
         case .recognition: return .system("sparkle")

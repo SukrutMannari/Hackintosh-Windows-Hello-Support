@@ -4,7 +4,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
 
-VERSION="2.3.1"
+VERSION="2.4.0"
 OUT_NAME="Glance-Hackintosh-IR-v${VERSION}-Intel"
 STAGE_DIR="$DIR/dist_hackintosh"
 BUNDLE_DIR="$STAGE_DIR/$OUT_NAME"
@@ -34,6 +34,9 @@ rm -f "$BUNDLE_DIR/Glance.app/Contents/Resources/MacFaceID/config.json" \
 if [ -x "$BUNDLE_DIR/Glance.app/Contents/Resources/MacFaceID/ir_capture" ]; then
     codesign --force -s - "$BUNDLE_DIR/Glance.app/Contents/Resources/MacFaceID/ir_capture"
 fi
+if [ -x "$BUNDLE_DIR/Glance.app/Contents/Resources/MacFaceID/cvfp_tool" ]; then
+    codesign --force -s - "$BUNDLE_DIR/Glance.app/Contents/Resources/MacFaceID/cvfp_tool"
+fi
 codesign --force -s - \
     --entitlements "$DIR/camera.entitlements" \
     -r='designated => identifier "com.sukrutmannari.glance"' \
@@ -44,13 +47,14 @@ codesign --verify --strict "$BUNDLE_DIR/Glance.app"
 cp "$DIR/HACKINTOSH_IR.md" "$BUNDLE_DIR/README-HACKINTOSH.md"
 cp "$DIR/LICENSE" "$BUNDLE_DIR/LICENSE"
 
-# 4. Create standalone double-clickable Check-USB-IR-Sensor.command
+# 4. Create standalone double-clickable Check-USB-IR-Sensor.command (checks BOTH IR Camera & Fingerprint readers)
 cat << 'EOF' > "$BUNDLE_DIR/Check-USB-IR-Sensor.command"
 #!/usr/bin/env bash
 set -e
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 IR_BIN=""
+CVFP_BIN=""
 
 for cand in \
     "$HERE/Glance.app/Contents/Resources/MacFaceID/ir_capture" \
@@ -62,27 +66,43 @@ for cand in \
     fi
 done
 
+for cand in \
+    "$HERE/Glance.app/Contents/Resources/MacFaceID/cvfp_tool" \
+    "/Applications/Glance.app/Contents/Resources/MacFaceID/cvfp_tool" \
+    "/usr/local/libexec/glance/cvfp_tool"; do
+    if [ -x "$cand" ]; then
+        CVFP_BIN="$cand"
+        break
+    fi
+done
+
 echo "============================================================"
-echo "      Glance On-Device USB Windows Hello IR Checker"
+echo "   Glance On-Device USB IR & Fingerprint Sensor Checker"
 echo "============================================================"
 echo ""
 
-if [ -z "$IR_BIN" ]; then
-    echo "ERROR: Could not locate ir_capture helper."
-    echo "Make sure Glance.app is in this folder or /Applications/Glance.app."
+if [ -n "$IR_BIN" ]; then
+    echo ">>> Checking Windows Hello IR UVC Cameras ($IR_BIN --scan)"
+    "$IR_BIN" --scan || true
+    echo ""
+fi
+
+if [ -n "$CVFP_BIN" ]; then
+    echo ">>> Checking Fingerprint Sensors ($CVFP_BIN scan)"
+    "$CVFP_BIN" scan || true
+    echo ""
+fi
+
+if [ -z "$IR_BIN" ] && [ -z "$CVFP_BIN" ]; then
+    echo "ERROR: Could not locate ir_capture or cvfp_tool inside Glance.app."
     read -r -p "Press Return to close..." _
     exit 1
 fi
 
-echo "Running: $IR_BIN --scan"
+echo "--- Connected USB Camera & Biometric Nodes (IOUSB) ---"
+ioreg -p IOUSB -w0 | grep -iE "Webcam|Camera|IR|Realtek|Chicony|Sunplus|Sonix|Bison|LiteOn|Logitech|Brio|ControlVault|Broadcom|584|58200" || true
 echo ""
-"$IR_BIN" --scan || true
-echo ""
-echo "--- Connected USB Camera Nodes (IOUSB) ---"
-ioreg -p IOUSB -w0 | grep -iE "Webcam|Camera|IR|Realtek|Chicony|Sunplus|Sonix|Bison|LiteOn|Logitech|Brio" || true
-echo ""
-echo "Tip: Inside Glance -> Settings -> Camera you can also click 'Scan USB'"
-echo "     to pick a specific sensor or copy diagnostics."
+echo "Tip: Inside Glance -> Settings -> Camera or Fingerprint you can run 'Scan USB'."
 read -r -p "Press Return to close..." _
 EOF
 chmod +x "$BUNDLE_DIR/Check-USB-IR-Sensor.command"
@@ -93,26 +113,46 @@ cat << 'EOF' > "$BUNDLE_DIR/Install-PAM-Sudo.command"
 set -e
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PAM_SCRIPT=""
+APP_MACFACEID="/Applications/Glance.app/Contents/Resources/MacFaceID"
+if [ ! -d "$APP_MACFACEID" ]; then
+    APP_MACFACEID="$HERE/Glance.app/Contents/Resources/MacFaceID"
+fi
 
-for cand in \
-    "/Applications/Glance.app/Contents/Resources/MacFaceID/pam/install_pam.sh" \
-    "$HERE/Glance.app/Contents/Resources/MacFaceID/pam/install_pam.sh"; do
-    if [ -f "$cand" ]; then
-        PAM_SCRIPT="$cand"
-        break
-    fi
-done
-
-if [ -z "$PAM_SCRIPT" ]; then
-    echo "ERROR: Could not find Glance PAM installer script."
+if [ ! -d "$APP_MACFACEID/pam" ]; then
+    echo "ERROR: Could not find Glance PAM installer scripts."
     echo "Move Glance.app to /Applications first, then re-run."
     read -r -p "Press Return to close..." _
     exit 1
 fi
 
-echo "Installing Glance PAM sudo module (sudo password required once)..."
-sudo bash "$PAM_SCRIPT"
+echo "============================================================"
+echo "     Glance Biometric sudo PAM Installer (macOS)"
+echo "============================================================"
+echo "Choose what to enable for Terminal sudo (/etc/pam.d/sudo_local):"
+echo "  1) Windows Hello IR / Face ID (pam_face.so)"
+echo "  2) ControlVault 3 Fingerprint (hardened pam_cvfp.so)"
+echo "  3) Both Face ID and ControlVault 3 Fingerprint"
+echo ""
+read -r -p "Selection [3]: " choice
+choice="${choice:-3}"
+
+case "$choice" in
+  1)
+    sudo bash "$APP_MACFACEID/pam/install_pam.sh"
+    ;;
+  2)
+    sudo bash "$APP_MACFACEID/pam/install_cvfp_pam.sh"
+    ;;
+  3)
+    sudo bash "$APP_MACFACEID/pam/install_pam.sh"
+    sudo bash "$APP_MACFACEID/pam/install_cvfp_pam.sh"
+    ;;
+  *)
+    echo "Invalid selection."
+    exit 1
+    ;;
+esac
+
 echo ""
 read -r -p "Press Return to close..." _
 EOF
