@@ -14,6 +14,8 @@ final class AppEnvironment {
     let pocController = POCController()
     let faceUnlockCoordinator: FaceUnlockCoordinator
     let fingerprintUnlockCoordinator: FingerprintUnlockCoordinator
+    /// Answers macOS password windows with a finger.
+    let systemPromptCoordinator: SystemPromptCoordinator
     /// Held, not just constructed — owns a repeating timer that would silently stop enforcing auto-lock if deallocated.
     let sessionAutoLocker: SessionAutoLocker
     /// Constructed here (not started) so the About page and `AppDelegate` share one instance; `AppDelegate` calls `updater.start()`.
@@ -29,10 +31,16 @@ final class AppEnvironment {
     init() {
         let faceCoord = FaceUnlockCoordinator(pocController: pocController, placesMonitor: placesMonitor)
         faceUnlockCoordinator = faceCoord
-        fingerprintUnlockCoordinator = FingerprintUnlockCoordinator(
+        let fingerprintCoord = FingerprintUnlockCoordinator(
             pocController: pocController,
             placesMonitor: placesMonitor,
             lockMonitor: faceCoord.lockMonitor
+        )
+        fingerprintUnlockCoordinator = fingerprintCoord
+        systemPromptCoordinator = SystemPromptCoordinator(
+            pocController: pocController,
+            placesMonitor: placesMonitor,
+            lockScreen: fingerprintCoord
         )
         sessionAutoLocker = SessionAutoLocker(pocController: pocController)
         updater = UpdaterController(onPrepareForRelaunch: {
