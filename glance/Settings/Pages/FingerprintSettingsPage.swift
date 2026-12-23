@@ -238,6 +238,18 @@ struct FingerprintSettingsPage: View {
                     set: { environment.systemPromptCoordinator.isEnabled = $0 }
                 ))
             }
+
+            SettingsGroupDivider()
+
+            SettingsRowContent(
+                title: "Show Fingerprint Indicator",
+                subtitle: "Display a fingerprint on the lock screen and next to password windows while the sensor is waiting"
+            ) {
+                GlanceToggle(isOn: Binding(
+                    get: { GlanceSettings.shared.showsFingerprintIndicator },
+                    set: { GlanceSettings.shared.showsFingerprintIndicator = $0 }
+                ))
+            }
         }
     }
 
@@ -257,22 +269,12 @@ struct FingerprintSettingsPage: View {
     private var enrollmentProgressCard: some View {
         SettingsGroup {
             VStack(spacing: 12) {
-                ZStack {
-                    Circle()
-                        .stroke(SettingsMetrics.neutralButtonFill, lineWidth: 5)
-                        .frame(width: 58, height: 58)
-
-                    Circle()
-                        .trim(from: 0, to: CGFloat(enrollStep) / CGFloat(max(enrollTarget, 1)))
-                        .stroke(GlanceTheme.accent, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                        .frame(width: 58, height: 58)
-                        .rotationEffect(.degrees(-90))
-                        .animation(.easeOut(duration: 0.25), value: enrollStep)
-
-                    Image(systemName: "touchid")
-                        .font(.system(size: 24, weight: .medium))
-                        .foregroundStyle(GlanceTheme.accent)
-                }
+                FingerprintGlyphView(
+                    size: 104,
+                    progress: Double(enrollStep) / Double(max(enrollTarget, 1)),
+                    trackColor: SettingsMetrics.textTertiary.opacity(0.45)
+                )
+                .padding(.top, 4)
 
                 Text("Enrolling Fingerprint (\(enrollStep)/\(enrollTarget))")
                     .font(.system(size: 13.5, weight: .semibold))

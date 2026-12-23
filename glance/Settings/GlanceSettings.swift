@@ -104,6 +104,7 @@ final class GlanceSettings {
         static let isFaceUnlockEnabled = "GlanceSettings.isFaceUnlockEnabled"
         static let isFingerprintUnlockEnabled = "GlanceSettings.isFingerprintUnlockEnabled"
         static let isSystemPromptUnlockEnabled = "GlanceSettings.isSystemPromptUnlockEnabled"
+        static let showsFingerprintIndicator = "GlanceSettings.showsFingerprintIndicator"
         static let matchThreshold = "GlanceSettings.matchThreshold"
         static let livenessChecksEnabled = "GlanceSettings.livenessChecksEnabled"
         static let livenessMode = "GlanceSettings.livenessMode"
@@ -152,6 +153,10 @@ final class GlanceSettings {
     /// Answer macOS password windows with a finger. Off by default: it types the Mac password outside the lock screen.
     var isSystemPromptUnlockEnabled: Bool {
         didSet { defaults.set(isSystemPromptUnlockEnabled, forKey: Key.isSystemPromptUnlockEnabled) }
+    }
+    /// Fingerprint shown on the lock screen and next to password windows while the reader is waiting.
+    var showsFingerprintIndicator: Bool {
+        didSet { defaults.set(showsFingerprintIndicator, forKey: Key.showsFingerprintIndicator) }
     }
     var matchThreshold: Float {
         didSet { defaults.set(matchThreshold, forKey: Key.matchThreshold) }
@@ -374,6 +379,7 @@ final class GlanceSettings {
             isFingerprintUnlockEnabled = FingerprintEngine.shared.hasActiveProfiles()
         }
         isSystemPromptUnlockEnabled = defaults.bool(forKey: Key.isSystemPromptUnlockEnabled)
+        showsFingerprintIndicator = defaults.object(forKey: Key.showsFingerprintIndicator) as? Bool ?? true
         // Matches `MatchConfidenceLevel.standard` — see RecognitionSettingsPage.swift.
         matchThreshold = defaults.object(forKey: Key.matchThreshold) as? Float ?? 0.63
         livenessChecksEnabled = defaults.object(forKey: Key.livenessChecksEnabled) as? Bool ?? true

@@ -93,6 +93,9 @@ final class SystemPromptCoordinator {
             return
         }
         log("listening: \(owner)")
+        let indicator = FingerprintIndicator.shared
+        indicator.show(.prompt(pid))
+        defer { indicator.hide(.prompt(pid)) }
 
         var wrongFingers = 0
         while canListen, SystemPromptIdentity.secureInputPID() == pid {
@@ -102,20 +105,26 @@ final class SystemPromptCoordinator {
             switch outcome {
             case .matched:
                 FingerprintPolicy.shared.recordMatch()
+                indicator.update(.matched)
                 let filled = await pocController.fillSystemPrompt(pid: pid)
                 log(filled ? "filled: \(owner)" : "not filled: \(owner)")
+                if filled { indicator.finish() } else { indicator.update(.passwordRequired) }
                 try? await Task.sleep(for: .milliseconds(1500))
                 return
             case .noMatch:
                 FingerprintPolicy.shared.recordFailure()
                 wrongFingers += 1
-                if wrongFingers >= Self.maxWrongFingersPerPrompt {
+                indicator.update(.wrongFinger)
+                if wrongFingers >= Self.maxWrongFingersPerPrompt || FingerprintPolicy.shared.blockReason != nil {
                     log("too many wrong fingers: \(owner)")
+                    try? await Task.sleep(for: .milliseconds(900))
+                    indicator.update(.passwordRequired)
                     await waitUntilPromptCloses(pid)
                     return
                 }
                 try? await Task.sleep(for: .milliseconds(350))
             case .badRead, .timeout:
+                if case .badRead = outcome { indicator.update(.unclear) }
                 try? await Task.sleep(for: .milliseconds(200))
             case .unavailable(let message):
                 log("reader: \(message)")

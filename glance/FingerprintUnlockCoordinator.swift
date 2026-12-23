@@ -145,7 +145,12 @@ final class FingerprintUnlockCoordinator {
             return
         }
 
-        if isUnlocking || (isListening && canListenContinuously) { return }
+        if isUnlocking { return }
+        if isListening && canListenContinuously {
+            // A wake can rebuild the lock screen above the indicator.
+            FingerprintIndicator.shared.show(.lockScreen)
+            return
+        }
 
         // Collapse rapid wake notifications into one arm cycle
         if let lastArmedAt, ContinuousClock.now - lastArmedAt < rearmDebounce, isListening {
@@ -168,6 +173,7 @@ final class FingerprintUnlockCoordinator {
             FingerprintEngine.shared.cancel()
             isListening = false
         }
+        FingerprintIndicator.shared.hide(.lockScreen)
         statusMessage = "Idle"
     }
 
@@ -178,6 +184,8 @@ final class FingerprintUnlockCoordinator {
         lastArmedAt = .now
         isListening = true
         statusMessage = "Touch fingerprint sensor to unlock…"
+        FingerprintIndicator.shared.show(.lockScreen)
+        FingerprintIndicator.shared.update(FingerprintPolicy.shared.blockReason == nil ? .waiting : .passwordRequired)
 
         verifyTask = Task { [weak self] in
             guard let self else { return }
@@ -188,6 +196,7 @@ final class FingerprintUnlockCoordinator {
                 ProcessInfo.processInfo.endActivity(activity)
                 if self.generation == myGen {
                     self.isListening = false
+                    FingerprintIndicator.shared.stopWaiting()
                 }
             }
             await self.listen(generation: myGen)
@@ -215,6 +224,12 @@ final class FingerprintUnlockCoordinator {
         while isCurrent(myGen) {
             if let message = FingerprintPolicy.shared.blockMessage {
                 statusMessage = message
+                if scans > 0 {
+                    // Let the last wrong finger be seen first.
+                    try? await Task.sleep(for: .milliseconds(900))
+                    guard isCurrent(myGen) else { return }
+                }
+                FingerprintIndicator.shared.update(.passwordRequired)
                 return
             }
             if continuous, Self.isOnBattery(), ContinuousClock.now - startedAt > Self.batteryListenLimit {
@@ -228,14 +243,25 @@ final class FingerprintUnlockCoordinator {
             switch outcome {
             case .matched:
                 FingerprintPolicy.shared.recordMatch()
-                if await unlock(generation: myGen) { return }
+                FingerprintIndicator.shared.update(.matched)
+                if await unlock(generation: myGen) {
+                    FingerprintIndicator.shared.finish()
+                    return
+                }
                 failedUnlocks += 1
+                FingerprintIndicator.shared.update(.passwordRequired)
                 // The finger is right but the password is not accepted: stop instead of locking the account.
                 if !continuous || failedUnlocks >= 2 { return }
                 try? await Task.sleep(for: .seconds(3))
+                if isCurrent(myGen) { FingerprintIndicator.shared.update(.waiting) }
 
             case .noMatch, .badRead:
-                if case .noMatch = outcome { FingerprintPolicy.shared.recordFailure() }
+                if case .noMatch = outcome {
+                    FingerprintPolicy.shared.recordFailure()
+                    FingerprintIndicator.shared.update(.wrongFinger)
+                } else {
+                    FingerprintIndicator.shared.update(.unclear)
+                }
                 scans += 1
                 if !continuous && scans >= 3 {
                     statusMessage = "Not recognized (wake screen or enter password)"
@@ -289,7 +315,8 @@ final class FingerprintUnlockCoordinator {
             guard await pocController.injectStoredPassword(requireAuthoritativeLock: true) else { break }
             for _ in 0..<20 {
                 if !LockMonitor.isScreenActuallyLocked() {
-                    if GlanceSettings.shared.showUnlockAnimation {
+                    // The indicator already shows the match.
+                    if GlanceSettings.shared.showUnlockAnimation, !FingerprintIndicator.shared.isEnabled {
                         NotchOverlayController.shared.finish(success: true)
                     }
                     statusMessage = "Unlocked via fingerprint"
