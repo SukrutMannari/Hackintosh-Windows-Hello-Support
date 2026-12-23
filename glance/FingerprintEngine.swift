@@ -15,6 +15,8 @@ import os
 nonisolated enum FingerprintVerifyResult: Sendable {
     case matched(handle: UInt32)
     case noMatch
+    /// The finger was not read well enough to compare it (or the scan was stopped); not a wrong finger.
+    case badRead
     case timeout
     case unavailable(String)
 }
@@ -1204,6 +1206,7 @@ nonisolated final class FingerprintEngine: @unchecked Sendable {
 
                 var lastMsg = "USB fingerprint reader unavailable."
                 var timedOut = false
+                var comparedFinger = false
 
                 for line in text.split(separator: "\n") {
                     if let d = String(line).data(using: .utf8),
@@ -1211,6 +1214,8 @@ nonisolated final class FingerprintEngine: @unchecked Sendable {
                         let ev = obj["event"] as? String ?? ""
                         if ev == "no_match", let to = obj["timedOut"] as? Bool, to {
                             timedOut = true
+                        } else if ev == "no_match_scan" {
+                            comparedFinger = true
                         } else if ev == "error", let msg = obj["message"] as? String {
                             lastMsg = msg
                         }
@@ -1222,7 +1227,7 @@ nonisolated final class FingerprintEngine: @unchecked Sendable {
                 } else if timedOut {
                     continuation.resume(returning: .timeout)
                 } else if proc.terminationStatus == 1 {
-                    continuation.resume(returning: .noMatch)
+                    continuation.resume(returning: comparedFinger ? .noMatch : .badRead)
                 } else {
                     continuation.resume(returning: .unavailable(lastMsg))
                 }

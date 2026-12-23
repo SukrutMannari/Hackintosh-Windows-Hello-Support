@@ -218,11 +218,24 @@ struct FingerprintSettingsPage: View {
 
             SettingsRowContent(
                 title: "Enable Fingerprint Unlock",
-                subtitle: "Works alongside Face ID — whichever authenticates first unlocks your Mac"
+                subtitle: FingerprintPolicy.shared.blockMessage
+                    ?? "Works alongside Face ID — whichever authenticates first unlocks your Mac"
             ) {
                 GlanceToggle(isOn: Binding(
                     get: { environment.fingerprintUnlockCoordinator.isEnabled },
                     set: { environment.fingerprintUnlockCoordinator.isEnabled = $0 }
+                ))
+            }
+
+            SettingsGroupDivider()
+
+            SettingsRowContent(
+                title: "Answer macOS Password Windows",
+                subtitle: "Touch the sensor when macOS asks for your Mac password. Only answer windows you expected"
+            ) {
+                GlanceToggle(isOn: Binding(
+                    get: { environment.systemPromptCoordinator.isEnabled },
+                    set: { environment.systemPromptCoordinator.isEnabled = $0 }
                 ))
             }
         }
@@ -666,6 +679,9 @@ struct FingerprintSettingsPage: View {
             case .noMatch:
                 testDidMatch = false
                 testStatusMessage = "Finger did not match any enabled enrolled template."
+            case .badRead:
+                testDidMatch = false
+                testStatusMessage = "Finger not read well. Lay it flat and try again."
             case .timeout:
                 testDidMatch = false
                 testStatusMessage = "Timed out waiting for touch."
