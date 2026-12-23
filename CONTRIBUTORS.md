@@ -18,3 +18,10 @@
 - **[OpenCV Zoo](https://github.com/opencv/opencv_zoo)** / **[InsightFace](https://github.com/deepinsight/insightface)** — YuNet face detection, SFace, and ArcFace embeddings
 - **[libusb](https://libusb.info/)** & **[OpenSSL](https://www.openssl.org/)**
 - **[The Boring Notch](https://github.com/TheBoredTeam/boring.notch)** & **[Alcove](https://tryalcove.com)** — Notch/Dynamic Island inspiration and physics
+
+## Betterlife 347d fingerprint drivers (`MacFaceID/fp_betterlife`)
+
+- [huellero project](https://github.com/Light-log/betterlife-347d-0304-fingerprint-linux): `347d:0304` protocol reverse engineering, SM2/SM3/SM4 channel (LGPL-2.1-or-later)
+- [Rubén García Sánchez (arqueon)](https://github.com/arqueon/betterlife-347d-libfprint): `347d:0302` Match-on-Chip driver, protocol hardening (LGPL-2.1-or-later)
+- Matthieu Charette, Natasha England-Elbro, Timur Mangliev: SIGFM matcher (LGPL-2.1-or-later)
+- OpenCV contributors: SIFT implementation that `sift_lite.c` is ported from (Apache-2.0)

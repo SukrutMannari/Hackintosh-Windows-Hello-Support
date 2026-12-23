@@ -65,6 +65,7 @@ flowchart LR
 | **Windows Hello IR Cameras** | Any unclaimed UVC `L8` / `Y800` / `GREY` / `Y16` or MS IR XU `{0f3f95dc-2632-4c4e-92c9-a04782f43bc8}` (e.g. `0BDA:58FD`, HP 840 G6, ThinkPad/Dell/XPS) | Auto-discovered by `ir_capture --scan`; RGB fallback when unavailable or in clamshell mode. |
 | **Broadcom ControlVault 3 / 3+ Touch ID** | `0A5C:5840`–`5845`, `5864`–`5867` (Dell Latitude 5300/5400/5531/7300/7400, Precision, etc.) | Hardware-tested on `0a5c:5843` (`sudo` + Lock Screen); includes host-timestamp interrupt sync (`0x05`). |
 | **266 USB Sensors (`fp_tool` / `libfprint`)** | Synaptics (`06CB`), Goodix MOC (`27C6`), ELAN (`04F3`), Egis (`1C7A`), FPC (`10A5`), FocalTech (`2808`), Realtek (`0BDA`/`2541`/`3274`), Microarray, UPEK, AuthenTec, Validity, DigitalPersona, NextBiometrics, SecuGen, Veridicom | Compiled & fail-closed security-suite verified via relocatable `libfprint-2.2.dylib` (31 drivers); awaiting community hardware reports on non-CV3 laptops. |
+| **Blestech / Betterlife (`fp_tool` built-in drivers)** | `347D:0302` (Match-on-Chip), `347D:0304` (Match-on-Host, 96×112) — Tongfang / Clevo-type barebones | Not in upstream `libfprint`; compiled into `fp_tool` from [`MacFaceID/fp_betterlife`](MacFaceID/fp_betterlife/README.md). `0304` uses SIGFM feature matching without OpenCV. |
 | **Explicitly Unsupported (Fail Closed)** | ControlVault 1/2 (`0A5C:580x`/`583x`), closed Goodix TLS (`27C6:55B4`/`538D`), Validity `138A:0090`/`0097`, SPI/I2C `elanspi` | Classified in `scan`; relies on closed Windows firmware blobs or non-USB buses. |
 
 ---

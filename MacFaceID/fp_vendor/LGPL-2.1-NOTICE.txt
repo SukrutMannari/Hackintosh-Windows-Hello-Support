@@ -12,3 +12,8 @@ Embedded upstream components inside `libfprint-2.2.dylib`:
 - proxy-libintl (https://github.com/frida/proxy-libintl) — LGPL-2.0+ / BSD-style
 
 Under LGPL-2.1+, users may replace or relink `libfprint-2.2.dylib` independently of `Glance.app` and `fp_tool`.
+
+fp_tool also contains drivers and matching code built from MacFaceID/fp_betterlife:
+- Betterlife 347d drivers and SIGFM matcher: LGPL-2.1-or-later
+- sift_lite.c, ported from OpenCV: Apache-2.0
+The complete source and MacFaceID/build_fp_tool.sh are in the project repository.

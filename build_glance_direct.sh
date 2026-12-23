@@ -114,17 +114,10 @@ fi
 
 if [ -f "$DIR/MacFaceID/fp_tool.c" ] && [ -f "$DIR/MacFaceID/fp_vendor/lib/libfprint-2.2.dylib" ]; then
     cp "$DIR/MacFaceID/fp_vendor/lib/libfprint-2.2.dylib" "$DIR/MacFaceID/libfprint-2.2.dylib"
-    if [ ! -x "$DIR/MacFaceID/fp_tool" ] || [ "$DIR/MacFaceID/fp_tool.c" -nt "$DIR/MacFaceID/fp_tool" ] || [ "$DIR/MacFaceID/libfprint-2.2.dylib" -nt "$DIR/MacFaceID/fp_tool" ]; then
-        echo "[+] Building multi-vendor libfprint Touch ID helper..."
-        V="$DIR/MacFaceID/fp_vendor"
-        clang -O2 -Wall -Wextra -Werror -arch x86_64 -mmacosx-version-min=15.0 \
-            -I"$V/include/libfprint-2" -I"$V/include/gio-unix-2.0" -I"$V/include/gusb-1" \
-            -I"$V/include/json-glib-1.0" -I"$V/include" -I"$V/include/glib-2.0" -I"$V/lib/glib-2.0/include" \
-            -DG_INTL_STATIC_COMPILATION -DPCRE2_STATIC \
-            "$DIR/MacFaceID/fp_tool.c" \
-            "$DIR/MacFaceID/libfprint-2.2.dylib" \
-            -Wl,-rpath,@loader_path \
-            -o "$DIR/MacFaceID/fp_tool"
+    if [ ! -x "$DIR/MacFaceID/fp_tool" ] || [ "$DIR/MacFaceID/fp_tool.c" -nt "$DIR/MacFaceID/fp_tool" ] || [ "$DIR/MacFaceID/libfprint-2.2.dylib" -nt "$DIR/MacFaceID/fp_tool" ] ||
+        [ -n "$(find "$DIR/MacFaceID/fp_betterlife" -type f -newer "$DIR/MacFaceID/fp_tool" 2>/dev/null | head -n 1)" ]; then
+        echo "[+] Building multi-vendor libfprint Touch ID helper (+ Betterlife 347d drivers)..."
+        bash "$DIR/MacFaceID/build_fp_tool.sh" "$DIR/MacFaceID/fp_tool"
     fi
 fi
 
