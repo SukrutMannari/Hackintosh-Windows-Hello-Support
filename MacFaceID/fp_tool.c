@@ -34,9 +34,12 @@
 #include <gusb.h>
 #include <libfprint-2/fprint.h>
 
+#include "glance_fp_ext.h"
+
 #define MAX_PROFILES       32
-#define MAX_STORE_BYTES    (4 * 1024 * 1024)
-#define MAX_BLOB_BYTES     (128 * 1024)
+/* SIGFM templates (Betterlife 347d:0304) are much larger than NBIS ones. */
+#define MAX_STORE_BYTES    (32 * 1024 * 1024)
+#define MAX_BLOB_BYTES     (1024 * 1024)
 
 typedef struct {
     char id[64];
@@ -568,7 +571,7 @@ static int load_store(const char *path, int root_only, int allow_missing, Profil
                     return -1;
                 }
                 if (store->count < MAX_PROFILES) {
-                    StoredProfile prof;
+                    static StoredProfile prof; /* too large for the stack */
                     if (parse_profile_obj(obj_start, (size_t)(obj_end - obj_start), &prof) == 0) {
                         store->items[store->count++] = prof;
                     }
@@ -700,6 +703,7 @@ static const char *vendor_name_for_vid(guint16 vid) {
         case 0x298D: return "NextBiometrics";
         case 0x1162: return "SecuGen";
         case 0x061A: return "Veridicom";
+        case 0x347D: return "Blestech / Betterlife";
         default: return "USB Biometric Vendor";
     }
 }
@@ -718,9 +722,19 @@ static FpDevice *select_device(FpContext *ctx, const char *driver_filter, const 
     return NULL;
 }
 
+static gboolean device_is_moc(FpDevice *d) {
+    if (glance_fp_is_host_matched(d)) return FALSE;
+    return fp_device_has_feature(d, FP_DEVICE_FEATURE_STORAGE) ||
+           !fp_device_has_feature(d, FP_DEVICE_FEATURE_CAPTURE);
+}
+
+static const char *host_matcher_name(FpDevice *d) {
+    return glance_fp_is_host_matched(d) ? "Host-SIGFM" : "Host-NBIS";
+}
+
 static int cmd_scan(int json_mode) {
     FpContext *ctx = fp_context_new();
-    fp_context_enumerate(ctx);
+    glance_fp_enumerate(ctx);
     GPtrArray *devs = fp_context_get_devices(ctx);
     guint n = devs ? devs->len : 0;
 
@@ -731,13 +745,13 @@ static int cmd_scan(int json_mode) {
             guint16 vid, pid;
             guint8 bus, addr;
             device_usb_ids(d, &vid, &pid, &bus, &addr);
-            gboolean is_moc = fp_device_has_feature(d, FP_DEVICE_FEATURE_STORAGE) || !fp_device_has_feature(d, FP_DEVICE_FEATURE_CAPTURE);
+            gboolean is_moc = device_is_moc(d);
             printf("  %04x:%04x  %-14s  id=%-8s  %s [%s]\n",
                    vid, pid,
                    fp_device_get_driver(d),
                    fp_device_get_device_id(d),
                    fp_device_get_name(d),
-                   is_moc ? "Match-on-Chip" : "Host-NBIS");
+                   is_moc ? "Match-on-Chip" : host_matcher_name(d));
         }
         g_object_unref(ctx);
         return 0;
@@ -775,14 +789,16 @@ static int cmd_scan(int json_mode) {
         FpDevice *d = g_ptr_array_index(devs, i);
         guint16 vid, pid; guint8 bus, addr;
         device_usb_ids(d, &vid, &pid, &bus, &addr);
-        gboolean is_moc = fp_device_has_feature(d, FP_DEVICE_FEATURE_STORAGE) || !fp_device_has_feature(d, FP_DEVICE_FEATURE_CAPTURE);
+        gboolean is_moc = device_is_moc(d);
         gboolean has_identify = fp_device_has_feature(d, FP_DEVICE_FEATURE_IDENTIFY);
         const char *scan_type = (fp_device_get_scan_type(d) == FP_SCAN_TYPE_SWIPE) ? "swipe" : "press";
         char reason[256];
         snprintf(reason, sizeof(reason),
                  "Supported libfprint driver '%s' (%s)",
                  fp_device_get_driver(d),
-                 is_moc ? "Match-on-Chip hardware matching" : "NIST NBIS minutiae matching");
+                 is_moc ? "Match-on-Chip hardware matching"
+                        : glance_fp_is_host_matched(d) ? "SIGFM feature matching on this Mac"
+                                                       : "NIST NBIS minutiae matching");
 
         if (i > 0) putchar(',');
         printf("{\"vid\":\"%04x\",\"pid\":\"%04x\",\"bus\":%u,\"addr\":%u,\"address\":%u,\"portPath\":\"%u-%u\"",
@@ -935,7 +951,7 @@ static int cmd_enroll(const char *username, const char *store_path, const char *
     }
 
     FpContext *ctx = fp_context_new();
-    fp_context_enumerate(ctx);
+    glance_fp_enumerate(ctx);
     FpDevice *dev = select_device(ctx, driver_filter, device_id_filter);
     if (!dev) {
         g_object_unref(ctx);
@@ -947,7 +963,7 @@ static int cmd_enroll(const char *username, const char *store_path, const char *
 
     GCancellable *cancel = g_cancellable_new();
     Watchdog wd;
-    watchdog_start(&wd, cancel, timeout_sec > 0 ? timeout_sec : 60);
+    watchdog_start(&wd, cancel, timeout_sec > 0 ? timeout_sec : 120);
 
     GError *gerr = NULL;
     if (!fp_device_open_sync(dev, cancel, &gerr)) {
@@ -1206,7 +1222,7 @@ static int cmd_delete(const char *username, const char *store_path, const char *
     size_t blob_len = 0;
     if (blob && b64_decode(store->items[idx].print_b64, blob, MAX_BLOB_BYTES, &blob_len) == 0) {
         FpContext *ctx = fp_context_new();
-        fp_context_enumerate(ctx);
+        glance_fp_enumerate(ctx);
         FpDevice *dev = select_device(ctx, store->items[idx].driver, store->items[idx].device_id);
         if (dev && fp_device_has_feature(dev, FP_DEVICE_FEATURE_STORAGE_DELETE)) {
             GError *gerr = NULL;
@@ -1313,7 +1329,7 @@ static int cmd_verify(const char *username, const char *store_path, int root_onl
     }
 
     FpContext *ctx = fp_context_new();
-    fp_context_enumerate(ctx);
+    glance_fp_enumerate(ctx);
     GPtrArray *devs = fp_context_get_devices(ctx);
     guint ndevs = devs ? devs->len : 0;
     if (ndevs == 0) {
