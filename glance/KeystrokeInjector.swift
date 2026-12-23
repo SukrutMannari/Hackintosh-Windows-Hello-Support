@@ -55,11 +55,13 @@ enum KeystrokeInjector {
     ///
     /// `canContinue` is still asked before every key-down, so a dismissed lock screen stops the typing early; once it says no
     /// this throws `.lockScreenDismissed` after releasing anything already pressed, so no key or ⌘ is left held down.
-    nonisolated static func typeAndReturn(_ passwordBytes: Data, canContinue: () -> Bool) throws {
+    ///
+    /// Pass `promptPID` to answer a macOS password window instead of the lock screen; the caller has checked who owns it.
+    nonisolated static func typeAndReturn(_ passwordBytes: Data, promptPID: pid_t? = nil, canContinue: () -> Bool) throws {
         guard isAccessibilityTrusted() else {
             throw KeystrokeError.accessibilityNotGranted
         }
-        guard let loginWindowPID = loginWindowProcessID() else {
+        guard let targetPID = promptPID ?? loginWindowProcessID() else {
             // Fail closed: falling back to the HID tap would reopen the leak this exists to prevent.
             throw KeystrokeError.loginWindowNotFound
         }
@@ -70,7 +72,7 @@ enum KeystrokeInjector {
         try withoutActuallyEscaping(canContinue) { canContinue in
             let target = Target(
                 source: CGEventSource(stateID: .hidSystemState),
-                pid: loginWindowPID,
+                pid: targetPID,
                 canContinue: canContinue
             )
             try clearFocusedField(target)

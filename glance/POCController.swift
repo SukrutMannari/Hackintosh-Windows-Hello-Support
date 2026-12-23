@@ -114,6 +114,40 @@ final class POCController {
     /// Longer than the post-unlock lag, shorter than any real retry (hover/auto-retry wait out the failure hold first).
     private static let reinjectionCooldown: Duration = .seconds(3)
 
+    /// True right after Glance typed the password itself, so the unlock that follows is not the owner entering it.
+    var didInjectRecently: Bool {
+        guard let lastInjectionAt else { return isInjecting }
+        return isInjecting || ContinuousClock.now - lastInjectionAt < .seconds(10)
+    }
+
+    /// Types the stored password into a macOS password window. The owner of the window is checked again here, and before
+    /// every key the window must still have the keyboard.
+    func fillSystemPrompt(pid: pid_t) async -> Bool {
+        guard KeystrokeInjector.isAccessibilityTrusted(), SecureCredentialManager.isSessionUnlocked, !isInjecting else {
+            return false
+        }
+        if let lastInjectionAt, ContinuousClock.now - lastInjectionAt < Self.reinjectionCooldown { return false }
+
+        isInjecting = true
+        defer {
+            isInjecting = false
+            lastInjectionAt = .now
+        }
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                guard case .eligible = SystemPromptIdentity.evaluate(pid) else { throw KeystrokeError.lockScreenDismissed }
+                var bytes = try SecureCredentialManager.readPassword()
+                defer { bytes.resetBytes(in: 0..<bytes.count) }
+                try KeystrokeInjector.typeAndReturn(bytes, promptPID: pid) {
+                    SystemPromptIdentity.secureInputPID() == pid && !LockMonitor.isScreenActuallyLocked()
+                }
+            }.value
+            return true
+        } catch {
+            return false
+        }
+    }
+
     /// Reads + decrypts + injects the stored password, zeroing the plaintext
     /// buffer before returning. When `requireAuthoritativeLock` is true (the
     /// auto-trigger path), refuses to inject unless the screen is actually
